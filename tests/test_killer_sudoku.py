@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 
-from ai_optimization.killer_sudoku import KillerPuzzle, Cage, solve as solve_sudoku, validate as sudoku_valid
+from ai_optimization.killer_sudoku import KillerPuzzle, Cage, count_solutions, solve as solve_sudoku, validate as sudoku_valid
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,6 +20,16 @@ class TestKiller(unittest.TestCase):
         result=solve_sudoku(puzzle,max_nodes=5000)
         self.assertIsNotNone(result.board)
         self.assertTrue(sudoku_valid(puzzle,result.board))
+
+    def test_real_killer_needs_search(self):
+        # Real Killer Sudoku: only cages, no givens, exactly one solution,
+        # and propagation alone is not enough (backtracking is used).
+        puzzle=KillerPuzzle.load(ROOT/'examples/killer_hard.json')
+        self.assertEqual(puzzle.givens,())
+        self.assertEqual(count_solutions(puzzle,limit=2),1)
+        result=solve_sudoku(puzzle)
+        self.assertTrue(sudoku_valid(puzzle,result.board))
+        self.assertGreater(result.expanded,0)
 
     def test_contradictory_givens(self):
         p=KillerPuzzle.load(ROOT/'examples/killer_sample.json')
