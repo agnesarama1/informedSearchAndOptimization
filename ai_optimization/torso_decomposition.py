@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import random
+import heapq
 import math
 
 # Graph
@@ -109,26 +110,54 @@ def quality(widths: list[int]) -> float:
     return sum((n-t)/(n*(1.0+w)) for t,w in enumerate(widths))
 
 
+# Constructive heuristic
+
+def min_degree_order(graph: Graph, bias: list[float] | None = None) -> tuple[int,...]:
+    """Greedy elimination: repeatedly eliminate the vertex of smallest *current*
+    degree (fill-in included), i.e. the classic min-degree heuristic.
+
+    `bias[v]` is added to the degree of v. bias=None is plain min-degree; small
+    random bias gives randomized (GRASP-style) starts; a neural network's output
+    gives the learned ordering used by neuroevolution.
+    """
+    bias = bias if bias is not None else [0.0]*graph.n
+    if len(bias) != graph.n:
+        raise ValueError('bias must have one value per vertex')
+    adj = graph.adjacency()
+    heap = [(len(adj[v]) + bias[v], v) for v in range(graph.n)]
+    heapq.heapify(heap)
+    eliminated = [False]*graph.n
+    order: list[int] = []
+    while heap:
+        priority, v = heapq.heappop(heap)
+        if eliminated[v] or priority != len(adj[v]) + bias[v]:
+            continue  # stale heap entry (degree changed after it was pushed)
+        eliminated[v] = True
+        order.append(v)
+        neighbors = adj[v]
+        for u in neighbors:
+            adj[u] |= neighbors
+            adj[u].discard(u)
+            adj[u].discard(v)
+            heapq.heappush(heap, (len(adj[u]) + bias[u], u))
+        adj[v] = set()
+    return tuple(order)
+
+
 # Hill Climbing
 
 def hill_climb(graph: Graph, steps: int = 250, restarts: int = 3, seed: int = 42) -> tuple[tuple[int,...],float]:
-    """First-improvement stochastic 2-swap/segment reversal, with restarts."""
+    """First-improvement stochastic hill climbing (2-swap / segment reversal)
+    with restarts. Restart 0 starts from min-degree; later restarts start from
+    randomized min-degree orders, so every restart begins in a good region."""
     if steps < 0 or restarts < 1:
         raise ValueError('steps must be >=0 and restarts must be >=1')
     rng = random.Random(seed)
-    best_perm = tuple(range(graph.n))
-    best_score = quality(widths_for_thresholds(graph, best_perm))
-    degrees = [len(neighbors) for neighbors in graph.adjacency()]
+    best_perm: tuple[int,...] | None = None
+    best_score = -math.inf
     for restart in range(restarts):
-        # Start from low-degree ordering, then identity and random restarts.
-        # This is a simple baseline improvement, not a separate optimizer.
-        if restart == 0:
-            permutation = sorted(range(graph.n), key=lambda v: (degrees[v], v))
-        elif restart == 1:
-            permutation = list(range(graph.n))
-        else:
-            permutation = list(range(graph.n))
-            rng.shuffle(permutation)
+        noise = None if restart == 0 else [rng.uniform(0, 2) for _ in range(graph.n)]
+        permutation = list(min_degree_order(graph, noise))
         current = quality(widths_for_thresholds(graph,tuple(permutation)))
         if current > best_score:
             best_perm, best_score = tuple(permutation), current
@@ -145,6 +174,7 @@ def hill_climb(graph: Graph, steps: int = 250, restarts: int = 3, seed: int = 42
                 permutation,current = candidate,score
                 if score > best_score:
                     best_perm,best_score = tuple(permutation),score
+    assert best_perm is not None
     return best_perm,best_score
 
 

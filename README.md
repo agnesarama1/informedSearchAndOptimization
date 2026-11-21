@@ -16,7 +16,6 @@ informedSearchAndOptimization/
 │   └── torso_decomposition.py       # Grafi, objektivi, Hill Climbing, neuroevolution, Pareto
 ├── examples/                       # Instancat hyrëse që mund të ekzekutohen
 ├── tests/                          # Teste të ndara sipas problemit
-├── docs/MBROJTJA.md                # Rrjedha dhe pyetje për mbrojtjen
 └── requirements.txt
 ```
 
@@ -40,15 +39,26 @@ Tre detyrat e tjera dhe gjenerimi i formulës SAT funksionojnë edhe pa instalua
 
 ```bash
 python3 main.py queens examples/blocked_4.asp --heuristic all
-# ose: --heuristic remaining|blocked_pressure|domain_pressure
+python3 main.py queens examples/blocked_20.asp --heuristic all
+# ose: --heuristic remaining|blocked_pressure|domain_pressure|admissible_matching
 ```
 
 - **Gjendja:** `state=(c0,c1,...)`, ku indeksi është rreshti dhe vlera është kolona.
 - **Lëvizja:** vendos një mbretëreshë në rreshtin pasues, në kolonë të lirë dhe pa konflikt.
 - **Kostoja:** `g(state) = numri i mbretëreshave të vendosura`, me kosto 1 për lëvizje.
-- **Heuristikat:** `remaining` (`N - placed`), `blocked_pressure` (penalitet bllokimi), `domain_pressure` (penalitet për alternativa të kufizuara).
-- **Admissible:** `remaining` është gjithmonë kufi i poshtëm për çdo gjendje të zgjidhshme; madje është kostoja e saktë e mbetur. Dy të tjerat janë **heuristika eksperimentale jo të garantuara admissible**.
-- **Optimizim:** mos gjenero pozita me konflikt dhe përdor kontrollin *forward feasibility* për rreshtat e mbetur. `--max-expanded` mbron nga kërkimi që zgjat shumë.
+- **Tri heuristikat:** (1) `remaining` (`N - placed`), (2) `blocked_pressure` (penalitet për katrorët e bllokuar në rreshtat e mbetur), (3) `domain_pressure` (penalitet për rreshtat me pak alternativa).
+- **Rezultatet** (`examples/blocked_20.asp`, `--heuristic all`):
+
+  | Heuristika | Expanded | Pruned | Admissible? |
+  |---|---|---|---|
+  | `remaining` | 167 | 0 | Po (trivial) |
+  | `blocked_pressure` | 167 | 0 | Jo |
+  | `domain_pressure` | > 20 000 (limit) | 0 | Jo |
+  | `admissible_matching` | **132** | **26** | **Po** |
+
+- **Çka tregojnë rezultatet:** `blocked_pressure` nuk ndryshon asgjë, sepse penaliteti është pothuajse i njëjtë për të gjithë fëmijët. `domain_pressure` mbivlerëson: nyjet më të thella marrin penalitet më të madh, prandaj A* kthehet në kërkim gati *breadth-first* dhe shpërthen.
+- **Heuristika admissible e propozuar — `admissible_matching`:** merr nga #2/#3 vetëm pjesën që nuk mbivlerëson kurrë. Problemi relaksohet në *rooks*: çdo rresht i mbetur duhet të marrë një kolonë të ndryshme, në katror të pabllokuar dhe pa sulm diagonal nga mbretëreshat e vendosura (konfliktet diagonale mes mbretëreshave të ardhshme injorohen). Nëse ky *bipartite matching* nuk ekziston, `h = ∞` (gjendja s'ka zgjidhje); përndryshe `h = N - k`. Meqë relaksimi ka më pak kufizime, `h ≤ h*` gjithmonë, pra është **admissible**. Gjendjet me `h = ∞` nuk futen fare në open list (`pruned`).
+- **Optimizim:** mos gjenero pozita me konflikt dhe përdor kontrollin *forward feasibility* për rreshtat e mbetur. `--max-expanded` (default 20 000) ndalon kërkimin që zgjat shumë; CLI vazhdon me heuristikën tjetër.
 
 Formati `.asp`: `num(1). ... num(N).`, `block(row,col).` me indekse 1-based sipas [benchmark-ut të profesorit](https://dtai.cs.kuleuven.be/events/ASP-competition/Benchmarks/BlockedQueens.shtml).
 
@@ -76,7 +86,8 @@ Input JSON përdor **indekse 0-based** për çiftet e mysafirëve. `seating.cnf`
 ## 3. Killer Sudoku — CSP
 
 ```bash
-python3 main.py sudoku examples/killer_sample.json
+python3 main.py sudoku examples/killer_hard.json     # Killer i vërtetë: vetëm cages
+python3 main.py sudoku examples/killer_sample.json   # shembull i thjeshtë me givens
 ```
 
 - Variablat: 81 qeliza, secila me domain `{1,...,9}`.
@@ -85,7 +96,10 @@ python3 main.py sudoku examples/killer_sample.json
 - **Backtracking:** MRV (*minimum remaining values*) zgjedh qelizën më të kufizuar; gjendjet e pavlefshme ndërpriten herët.
 - Validimi final kontrollon **të gjitha** kufizimet.
 
-Input JSON: `cages: [{"sum": 3, "cells": [[0,0],[0,1]]}, ...]` me indekse 0-based, `givens` opsionale. `examples/killer_sample.json` është shembull i testueshëm, jo matje e performancës mbi të gjitha puzzlet zyrtare.
+Input JSON: `cages: [{"sum": 3, "cells": [[0,0],[0,1]]}, ...]` me indekse 0-based, `givens` opsionale.
+
+- `examples/killer_hard.json` — Killer Sudoku sipas rregullave të sudoku.com/killer: **asnjë numër i dhënë**, 32 cages. Zgjidhja është **unike** (e provuar me `count_solutions(puzzle, limit=2) == 1`), dhe propagation vetëm nuk mjafton: solver-i bën backtracking (8 nyje).
+- `examples/killer_sample.json` — shembull i lehtë me 25 givens; zgjidhet vetëm me propagation (0 nyje).
 
 ## 4. Torso Decompositions — Hill Climbing + Neuroevolution
 
@@ -99,10 +113,21 @@ python3 main.py torso examples/torso_example.gr --algorithm both \
 - **Decision vector:** permutimi i `n` nyjeve dhe pragu `t` (`n+1` numra).
 - **Size:** `n-t`, duhet maksimizuar.
 - **Width:** shkalla maksimale dalëse gjatë eliminimit, duke përfshirë *fill-in edges*, duhet minimizuar.
-- **Hill Climbing:** start me renditje sipas degree, përmirësim përmes shkëmbimeve/reversimeve, restarts.
+- **Min-degree (konstruktiv):** eliminon gjithmonë nyjen me shkallën *aktuale* më të vogël (duke llogaritur fill-in), me heap.
+- **Hill Climbing:** restart-i 0 nis nga min-degree, restart-et tjera nga min-degree me zhurmë të vogël (GRASP), pastaj përmirësim me shkëmbime/reversime.
 - **Neuroevolution:** rrjet neural i vogël `6 → 8 → 1` rendit nyjet nga karakteristikat e grafit. Algoritmi evolutiv ndryshon peshat e rrjetit dhe ruan më të mirat (*elitism*). Ky është neuro-evolution i vërtetë, **jo NEAT**.
 - **Objective proxy:** `sum((n-t)/(n*(1+width[t])))` për të gjithë pragjet. Përdoret vetëm gjatë kërkimit dhe **nuk është ESA hypervolume**.
 - **Pareto:** nga kandidatët nxirren zgjidhjet jo të dominuara; eksportohen maksimum 20 `decisionVector` në JSON-in e ESA-s.
+
+**Rezultatet në grafin zyrtar `easy.gr`** (1357 nyje, 2280 brinjë; parametrat default, ~7 s):
+
+| | Para (start sipas degree) | Tani (start min-degree) |
+|---|---|---|
+| Hill Climbing proxy | 12.10 | **32.34** |
+| Gjerësia për gjithë grafin (size 1357) | 69 | **20** |
+| Pika të mesme të frontit (neuroevolution) | (251, 4) … (265, 18) | (248, 1) … (266, 19) |
+
+Fronti i ri e dominon plotësisht të vjetrin. Dy metodat plotësojnë njëra-tjetrën: Hill Climbing jep pikat me size të madh, neuroevolution pikat e mesme me gjerësi të vogël. **Vërejtje:** nga përkufizimi, k nyjet e fundit të çdo permutimi formojnë klikë, pra size=k ka gjithmonë width ≤ k−1; pjesa interesante e frontit është size i madh me width të vogël.
 
 Nuk garantohet optimumi global: të dy metodat janë **metaheuristika**. Vlerësimi i gjerësisë është i saktë për permutimin e dhënë; kërkimi i permutimit më të mirë është heuristik.
 
@@ -127,7 +152,6 @@ python3 main.py torso --help
 
 Testet verifikojnë formatet hyrëse, kufizimet, formulën e SAT me *truth tables* të vogla, CSP, A* dhe objektivin real të Torso (përfshirë shembullin e ESA-s).
 
-Për shpjegimin e rrjedhës dhe pyetjet që mund t'i bëjë profesori, lexo [`docs/MBROJTJA.md`](docs/MBROJTJA.md).
 
 ## Burime
 

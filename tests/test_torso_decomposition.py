@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 
-from ai_optimization.torso_decomposition import (Graph, elimination_outdegrees, widths_for_thresholds,
+from ai_optimization.torso_decomposition import (Graph, elimination_outdegrees, widths_for_thresholds, min_degree_order, quality,
     evaluate, hill_climb, neural_order, neuroevolution, pareto_front, submission, WEIGHTS)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +47,17 @@ class TestTorso(unittest.TestCase):
         record=submission(front,'small-graph')
         self.assertEqual(record[0]['challenge'],'spoc-3-torso-decompositions')
         self.assertEqual(len(record[0]['decisionVector'][0]),self.graph.n+1)
+
+    def test_min_degree_is_valid_and_good(self):
+        order=min_degree_order(self.graph)
+        self.assertEqual(sorted(order),list(range(self.graph.n)))
+        identity=quality(widths_for_thresholds(self.graph,tuple(range(self.graph.n))))
+        self.assertGreaterEqual(quality(widths_for_thresholds(self.graph,order)),identity)
+
+    def test_hill_never_worse_than_min_degree(self):
+        start=quality(widths_for_thresholds(self.graph,min_degree_order(self.graph)))
+        _,score=hill_climb(self.graph,steps=20,restarts=2,seed=3)
+        self.assertGreaterEqual(score,start)
 
     def test_invalid_perm(self):
         with self.assertRaises(ValueError):
