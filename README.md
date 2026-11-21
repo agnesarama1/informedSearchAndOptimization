@@ -1,161 +1,308 @@
-# Informed Search and Optimization — AI Assignment 2
+# Informed Search and Optimization
 
-Implementation of the four problems in [Detyra 2 – Artificial Intelligence 2026](https://github.com/adrianymeri/Artificial-Intelligence-2026/blob/main/Detyra2.md).
+Solutions to the four problems of **Assignment 2 — Artificial Intelligence 2026**: informed search (A*), Boolean satisfiability (SAT), constraint programming (CSP) and metaheuristic optimization.
 
-**Qëllimi:** zgjidhje të sakta, kod i lexueshëm dhe testet që e verifikojnë. Nuk përdorim framework ose abstraksione të panevojshme.
+All algorithms are implemented from scratch in Python using only the standard library. The single external dependency, [PySAT](https://pysathq.github.io/), is used only to run a SAT solver on the generated formula. Every solution is checked by an independent validator, and the project ships with 29 unit and end-to-end tests.
 
-## Struktura
+| # | Problem | Technique | Module |
+|---|---|---|---|
+| 1 | [Blocked N-Queens](#1-blocked-n-queens--a-search) | A* search with four heuristics | `blocked_n_queens.py` |
+| 2 | [Guest Seating](#2-guest-seating--sat-encoding) | SAT encoding in CNF (DIMACS) | `guest_seating.py` |
+| 3 | [Killer Sudoku](#3-killer-sudoku--constraint-programming) | CSP: propagation + MRV backtracking | `killer_sudoku.py` |
+| 4 | [Torso Decompositions](#4-torso-decompositions--metaheuristics) | Hill Climbing, neuroevolution, Pareto front | `torso_decomposition.py` |
+
+## Table of Contents
+
+- [Getting Started](#getting-started)
+- [Project Structure](#project-structure)
+- [1. Blocked N-Queens — A\* Search](#1-blocked-n-queens--a-search)
+- [2. Guest Seating — SAT Encoding](#2-guest-seating--sat-encoding)
+- [3. Killer Sudoku — Constraint Programming](#3-killer-sudoku--constraint-programming)
+- [4. Torso Decompositions — Metaheuristics](#4-torso-decompositions--metaheuristics)
+- [Testing](#testing)
+- [Limitations](#limitations)
+- [References](#references)
+
+## Getting Started
+
+**Requirements:** Python 3.10 or newer.
+
+```bash
+git clone https://github.com/agnesarama1/informedSearchAndOptimization.git
+cd informedSearchAndOptimization
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python3 -m unittest discover -s tests -v
+```
+
+`requirements.txt` contains only `python-sat`, which is needed for `sat --solve`. Every other command, including generating the SAT formula, runs without any installed packages.
+
+**Run all four problems:**
+
+```bash
+python3 main.py queens examples/blocked_20.asp --heuristic all
+python3 main.py sat    examples/seating_100.json --solve
+python3 main.py sudoku examples/killer_hard.json
+python3 main.py torso  examples/easy.gr
+```
+
+Use `python3 main.py <command> --help` for every option.
+
+## Project Structure
 
 ```text
 informedSearchAndOptimization/
-├── main.py                         # Një CLI për të katër detyrat
+├── main.py                        # Command-line interface for all four problems
 ├── ai_optimization/
-│   ├── blocked_n_queens.py          # Modeli, 3 heuristika, A*, validimi
-│   ├── guest_seating.py             # Modeli, SAT formula/CNF, PySAT solver
-│   ├── killer_sudoku.py             # Kufizimet, CSP + MRV + propagation
-│   └── torso_decomposition.py       # Grafi, objektivi, Hill Climbing, neuroevolution, Pareto
-├── examples/                       # Instancat hyrëse që mund të ekzekutohen
-├── tests/                          # Teste të ndara sipas problemit
+│   ├── blocked_n_queens.py        # Model, heuristics, A*, validation, ASP I/O
+│   ├── guest_seating.py           # CNF builder, cardinality encodings, PySAT solving
+│   ├── killer_sudoku.py           # Constraints, propagation, MRV backtracking, uniqueness
+│   └── torso_decomposition.py     # Elimination widths, min-degree, Hill Climbing,
+│                                  # neuroevolution, Pareto front, ESA export
+├── examples/                      # Problem instances
+├── tests/                         # Unit and end-to-end tests, one file per problem
 └── requirements.txt
 ```
 
-**Pse një modul për detyrë?** Katër detyra, katër module. Brenda secilit janë ndarë funksionet sipas përgjegjësisë (`Model`, `Algorithm`, `Validation`) për lehtësi leximi. Nëse rritet kompleksiteti, mund të ndahen në më shumë fajlla; për momentin s'ka nevojë.
+Each module follows the same pipeline: **parse input → build model → run algorithm → validate → output**. Validation is independent of the algorithm, so a solution is never reported unless it satisfies every constraint.
 
-## Instalimi
+| Instance | Description |
+|---|---|
+| `blocked_4.asp` | Official 4×4 example from the KU Leuven benchmark |
+| `blocked_20.asp` | 20×20 board with 20 blocked squares |
+| `seating_100.json` | 100 guests (50 M / 50 F), 10 tables, 5 *apart* and 4 *together* pairs |
+| `killer_hard.json` | Killer Sudoku with no givens, 32 cages, unique solution |
+| `killer_sample.json` | Easier Killer Sudoku with 25 givens |
+| `torso_example.gr` | 10-vertex example graph from the ESA challenge description |
+| `easy.gr` | Official ESA SpOC 3 *easy* graph (1,357 vertices, 2,280 edges) |
 
-Kërkon Python **3.10+**. Nga root i projektit:
+---
 
-```bash
-cd /Users/agnesarama/Workspace/informedSearchAndOptimization
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt    # vetëm PySAT për opsionin --solve
-python3 -m unittest discover -s tests -v
-```
+## 1. Blocked N-Queens — A\* Search
 
-Tre detyrat e tjera dhe gjenerimi i formulës SAT funksionojnë edhe pa instaluar paketa të jashtme. `python-sat` nevojitet për **ekzekutimin** e solver-it SAT (`--solve`), jo për formulën.
-
-## 1. Blocked N-Queens — A*
+**Problem.** Place *N* non-attacking queens on an *N×N* board where some squares are blocked ([problem definition](https://dtai.cs.kuleuven.be/events/ASP-competition/Benchmarks/BlockedQueens.shtml)). Input and output follow the benchmark's ASP format: `num(1). … num(N).`, `block(i,j).` → `queen(i,j).`, 1-based.
 
 ```bash
 python3 main.py queens examples/blocked_4.asp --heuristic all
-python3 main.py queens examples/blocked_20.asp --heuristic all
-# ose: --heuristic remaining|blocked_pressure|domain_pressure|admissible_matching
+python3 main.py queens examples/blocked_20.asp --heuristic admissible_matching
 ```
 
-- **Gjendja:** `state=(c0,c1,...)`, ku indeksi është rreshti dhe vlera është kolona.
-- **Lëvizja:** vendos një mbretëreshë në rreshtin pasues, në kolonë të lirë dhe pa konflikt.
-- **Kostoja:** `g(state) = numri i mbretëreshave të vendosura`, me kosto 1 për lëvizje.
-- **Tri heuristikat:** (1) `remaining` (`N - placed`), (2) `blocked_pressure` (penalitet për katrorët e bllokuar në rreshtat e mbetur), (3) `domain_pressure` (penalitet për rreshtat me pak alternativa).
-- **Rezultatet** (`examples/blocked_20.asp`, `--heuristic all`):
+### Search formulation
 
-  | Heuristika | Expanded | Pruned | Admissible? |
-  |---|---|---|---|
-  | `remaining` | 167 | 0 | Po (trivial) |
-  | `blocked_pressure` | 167 | 0 | Jo |
-  | `domain_pressure` | > 20 000 (limit) | 0 | Jo |
-  | `admissible_matching` | **132** | **26** | **Po** |
+| Component | Definition |
+|---|---|
+| State | Tuple `(c₀, …, c_{k−1})`: the column of the queen in each filled row |
+| Initial state | `()` |
+| Actions | Place a queen in the next row, on a free, unblocked, diagonally safe column |
+| Goal test | `k = N` |
+| Path cost | `g(n) = k` (unit cost per queen) |
 
-- **Çka tregojnë rezultatet:** `blocked_pressure` nuk ndryshon asgjë, sepse penaliteti është pothuajse i njëjtë për të gjithë fëmijët. `domain_pressure` mbivlerëson: nyjet më të thella marrin penalitet më të madh, prandaj A* kthehet në kërkim gati *breadth-first* dhe shpërthen.
-- **Heuristika admissible e propozuar — `admissible_matching`:** merr nga #2/#3 vetëm pjesën që nuk mbivlerëson kurrë. Problemi relaksohet në *rooks*: çdo rresht i mbetur duhet të marrë një kolonë të ndryshme, në katror të pabllokuar dhe pa sulm diagonal nga mbretëreshat e vendosura (konfliktet diagonale mes mbretëreshave të ardhshme injorohen). Nëse ky *bipartite matching* nuk ekziston, `h = ∞` (gjendja s'ka zgjidhje); përndryshe `h = N - k`. Meqë relaksimi ka më pak kufizime, `h ≤ h*` gjithmonë, pra është **admissible**. Gjendjet me `h = ∞` nuk futen fare në open list (`pruned`).
-- **Optimizim:** mos gjenero pozita me konflikt dhe përdor kontrollin *forward feasibility* për rreshtat e mbetur. `--max-expanded` (default 20 000) ndalon kërkimin që zgjat shumë; CLI vazhdon me heuristikën tjetër.
+States are generated row by row and only on legal squares, so every state in the frontier is conflict-free. Children in which some remaining row has no legal square are discarded (*forward feasibility*). `--max-expanded` (default 20,000) bounds the search; when a heuristic reaches the limit, the CLI reports it and continues with the next heuristic.
 
-Formati `.asp`: `num(1). ... num(N).`, `block(row,col).` me indekse 1-based sipas [benchmark-ut të profesorit](https://dtai.cs.kuleuven.be/events/ASP-competition/Benchmarks/BlockedQueens.shtml).
+### Heuristics
 
-**Shënim:** është kërkim i vërtetë A*, por për këtë model të gjithë zgjidhjet kanë kosto `N` dhe heuristika admissible `remaining` jep `f=g+h=N` në çdo gjendje të zgjidhshme. Prandaj A* këtu nuk ka avantazhin klasike të një kostoje të ndryshme; metrikat e zgjerimeve dhe heuristikat alternative janë pjesë e analizës.
-
-## 2. SAT — Guest Seating
-
-```bash
-python3 main.py sat examples/seating_100.json --output seating.cnf
-python3 main.py sat examples/seating_100.json --solve
-```
-
-Variabla booleane `x[g,t]` = mysafiri `g` ulet në tavolinën `t`. Kushtet janë:
-
-1. Çdo mysafir në **saktësisht një** tavolinë.
-2. Çdo tavolinë me **saktësisht 10** mysafirë.
-3. Çiftet `apart` nuk lejohen në të njëjtën tavolinë.
-4. Çiftet `together` duhet të jenë në të njëjtën tavolinë.
-5. Diferenca meshkuj–femra në tavolinë është maksimum `3`. Për tavolinë me 10 vende, kjo nënkupton 4–6 meshkuj dhe 4–6 femra.
-
-**Optimizim:** kushtet “saktësisht K” përdorin *sequential counter* (Sinz) dhe jo të gjitha kombinimet e mundshme, duke shmangur shpërthimin kombinatorik. Kufiri i femrave del drejtpërdrejt nga kapaciteti dhe kufiri i meshkujve, prandaj nuk dublikohet.
-
-Input JSON përdor **indekse 0-based** për çiftet e mysafirëve. `seating.cnf` është formulë DIMACS për solvers SAT. Kërkesa e profesorit është formulimi SAT; `--solve` është funksionalitet shtesë.
-
-## 3. Killer Sudoku — CSP
-
-```bash
-python3 main.py sudoku examples/killer_hard.json     # Killer i vërtetë: vetëm cages
-python3 main.py sudoku examples/killer_sample.json   # shembull i thjeshtë me givens
-```
-
-- Variablat: 81 qeliza, secila me domain `{1,...,9}`.
-- Kufizimet: rreshta, kolona, blloqe 3x3 (**AllDifferent**) dhe cages (**shuma fikse + shifra pa përsëritje**).
-- **Constraint propagation:** eleminim i vlerave të zëna, hidden singles dhe përhapje e shumave të cages.
-- **Backtracking:** MRV (*minimum remaining values*) zgjedh qelizën më të kufizuar; gjendjet e pavlefshme ndërpriten herët.
-- Validimi final kontrollon **të gjitha** kufizimet.
-
-Input JSON: `cages: [{"sum": 3, "cells": [[0,0],[0,1]]}, ...]` me indekse 0-based, `givens` opsionale.
-
-- `examples/killer_hard.json` — Killer Sudoku sipas rregullave të sudoku.com/killer: **asnjë numër i dhënë**, 32 cages. Zgjidhja është **unike** (e provuar me `count_solutions(puzzle, limit=2) == 1`), dhe propagation vetëm nuk mjafton: solver-i bën backtracking (8 nyje).
-- `examples/killer_sample.json` — shembull i lehtë me 25 givens; zgjidhet vetëm me propagation (0 nyje).
-
-## 4. Torso Decompositions — Hill Climbing + Neuroevolution
-
-```bash
-python3 main.py torso examples/torso_example.gr --algorithm both \
-    --steps 250 --restarts 3 --generations 20 --population 12 \
-    --output torso_submission.json
-```
-
-- **Input:** graf i padrejtuar në edge-list `u v`, me nyje `0..n-1`.
-- **Decision vector:** permutimi i `n` nyjeve dhe pragu `t` (`n+1` numra).
-- **Size:** `n-t`, duhet maksimizuar.
-- **Width:** shkalla maksimale dalëse gjatë eliminimit, duke përfshirë *fill-in edges*, duhet minimizuar.
-- **Min-degree (konstruktiv):** eliminon gjithmonë nyjen me shkallën *aktuale* më të vogël (duke llogaritur fill-in), me heap.
-- **Hill Climbing:** restart-i 0 nis nga min-degree, restart-et tjera nga min-degree me zhurmë të vogël (GRASP), pastaj përmirësim me shkëmbime/reversime.
-- **Neuroevolution:** rrjet neural i vogël `6 → 8 → 1` rendit nyjet nga karakteristikat e grafit. Algoritmi evolutiv ndryshon peshat e rrjetit dhe ruan më të mirat (*elitism*). Ky është neuro-evolution i vërtetë, **jo NEAT**.
-- **Objective proxy:** `sum((n-t)/(n*(1+width[t])))` për të gjithë pragjet. Përdoret vetëm gjatë kërkimit dhe **nuk është ESA hypervolume**.
-- **Pareto:** nga kandidatët nxirren zgjidhjet jo të dominuara; eksportohen maksimum 20 `decisionVector` në JSON-in e ESA-s.
-
-**Rezultatet në grafin zyrtar `easy.gr`** (1357 nyje, 2280 brinjë; parametrat default, ~7 s):
-
-| | Para (start sipas degree) | Tani (start min-degree) |
+| Heuristic | Definition | Admissible |
 |---|---|---|
-| Hill Climbing proxy | 12.10 | **32.34** |
-| Gjerësia për gjithë grafin (size 1357) | 69 | **20** |
-| Pika të mesme të frontit (neuroevolution) | (251, 4) … (265, 18) | (248, 1) … (266, 19) |
+| `remaining` | `N − k` | Yes |
+| `blocked_pressure` | `N − k` + (blocked squares in remaining rows) / `N` | No |
+| `domain_pressure` | `N − k` + Σ over remaining rows of (`N` − legal columns) / `N` | No |
+| `admissible_matching` | `N − k` if a row-to-column matching exists, otherwise `∞` | **Yes** |
 
-Fronti i ri e dominon plotësisht të vjetrin. Dy metodat plotësojnë njëra-tjetrën: Hill Climbing jep pikat me size të madh, neuroevolution pikat e mesme me gjerësi të vogël. **Vërejtje:** nga përkufizimi, k nyjet e fundit të çdo permutimi formojnë klikë, pra size=k ka gjithmonë width ≤ k−1; pjesa interesante e frontit është size i madh me width të vogël.
+**Proposed admissible heuristic — `admissible_matching`.** It keeps the information that `blocked_pressure` and `domain_pressure` use (blocked squares and remaining options per row) but only in a form that can never overestimate. The problem is relaxed to *rooks*: each remaining row must receive a distinct column on a square that is unblocked and not attacked diagonally by an already placed queen, while diagonal conflicts among future queens are ignored. Existence of such an assignment is a bipartite matching problem, solved with augmenting paths (Kuhn's algorithm, *O(N³)*).
 
-Nuk garantohet optimumi global: të dy metodat janë **metaheuristika**. Vlerësimi i gjerësisë është i saktë për permutimin e dhënë; kërkimi i permutimit më të mirë është heuristik.
+- If no matching exists, the relaxed problem is unsolvable, so the real one is too: `h = ∞` and the state is pruned without entering the open list.
+- Otherwise `h = N − k`, which is the exact remaining cost of any solvable state.
 
-Për grafet reale të ESA-s (`easy.gr`, `medium.gr`, `hard.gr`) shkarkoji nga [repo zyrtare](https://github.com/esa/SpOC3/tree/main/Challenge%201%20Torso%20Decompositions/data), pastaj:
+Hence `h(n) ≤ h*(n)` for every state, and the heuristic is admissible. It is strictly stronger than forward feasibility, because it also requires the rows to use *different* columns.
+
+### Results
+
+`blocked_20.asp`, `--heuristic all`:
+
+| Heuristic | Expanded | Generated | Pruned | Solved |
+|---|---:|---:|---:|---|
+| `remaining` | 167 | 256 | 0 | Yes |
+| `blocked_pressure` | 167 | 256 | 0 | Yes |
+| `domain_pressure` | > 20,000 | — | 0 | No (limit) |
+| `admissible_matching` | **132** | **220** | **26** | Yes |
+
+- `admissible_matching` expands 21% fewer nodes than `remaining` by detecting dead ends early.
+- `blocked_pressure` adds almost the same penalty to all children of a node, so it does not change their order.
+- `domain_pressure` grows with depth, because deeper states have fewer options left. Deep nodes receive larger *f* values, and A* degenerates into a near breadth-first search.
+- On the official 4×4 instance, all four heuristics return the benchmark's solution `queen(1,3). queen(2,1). queen(3,4). queen(4,2).`
+
+> **Note.** Every solution of this model has cost *N*, so A* is not used here to find a cheapest path. The heuristic's value lies in ordering and, for `admissible_matching`, in pruning provably unsolvable states.
+
+---
+
+## 2. Guest Seating — SAT Encoding
+
+**Problem.** Seat 100 guests at 10 tables of 10 chairs such that given pairs sit apart, given pairs sit together, and at each table the difference between men and women is at most ±3.
 
 ```bash
-python3 main.py torso easy.gr --algorithm hill --steps 150 --restarts 2 --problem-id small-graph
+python3 main.py sat examples/seating_100.json --output seating.cnf   # write the formula
+python3 main.py sat examples/seating_100.json --solve                # solve with PySAT
 ```
 
-Për testim të shpejtë nis me `--algorithm hill`; neuroevolution mbi grafet e mëdha është më i kushtueshëm. Mbi grafe të mëdha, ul `--steps`, `--population` dhe `--generations` ose prit kohë më të gjatë të llogaritjes. Këto kufij janë parametra praktikë, jo kërkesa të profesorit.
+### Variables
 
-## Testimi dhe kontrolli
+One Boolean variable per guest–table pair, 100 × 10 = 1,000 primary variables:
+
+`x[g,t]` is true ⟺ guest *g* sits at table *t*.
+
+### Constraints
+
+| # | Constraint | CNF encoding |
+|---|---|---|
+| 1 | Each guest sits at least at one table | `x[g,1] ∨ … ∨ x[g,10]` |
+| 2 | Each guest sits at most at one table | `¬x[g,i] ∨ ¬x[g,j]` for all *i < j* (pairwise, 45 clauses) |
+| 3 | Each table seats exactly 10 guests | at-most-10 ∧ at-least-10, sequential counter |
+| 4 | Pair (*a*, *b*) sits apart | `¬x[a,t] ∨ ¬x[b,t]` for every table *t* |
+| 5 | Pair (*a*, *b*) sits together | `(¬x[a,t] ∨ x[b,t]) ∧ (¬x[b,t] ∨ x[a,t])`, i.e. `x[a,t] ↔ x[b,t]` |
+| 6 | Gender balance ±3 | 4 ≤ men at the table ≤ 6, sequential counter |
+
+**Gender bound.** With capacity 10, *F = 10 − M*, so `|M − F| ≤ 3` becomes `|2M − 10| ≤ 3`, i.e. `3.5 ≤ M ≤ 6.5`. Since *M* is an integer, `4 ≤ M ≤ 6`. The bound on women follows from the capacity constraint and is not encoded twice, which keeps the formula about 20% smaller.
+
+**Cardinality encoding.** A naive at-most-*k* constraint needs one clause for every subset of *k + 1* variables, about 10¹³ clauses for *n = 100, k = 10*. The project uses the sequential counter of [Sinz (2005)](https://doi.org/10.1007/11564751_73), which introduces auxiliary counter variables and needs only *O(n·k)* clauses. At-least-*k* is encoded as at-most-(*n − k*) over negated literals.
+
+### Results
+
+| Metric | Value |
+|---|---|
+| Variables | 125,480 (1,000 primary + auxiliary counter variables) |
+| Clauses | 255,130 |
+| Solver | Glucose 3 (PySAT) |
+| Result | SAT — all constraints verified; men per table: 6, 4, 6, 5, 4, 4, 4, 6, 6, 5 |
+
+The formula is written in standard **DIMACS** format and can be passed to any SAT solver. Guest IDs are 0-based in the JSON input and 1-based in the printed seating.
+
+---
+
+## 3. Killer Sudoku — Constraint Programming
+
+**Problem.** Fill a 9×9 grid following the [Killer Sudoku](https://sudoku.com/killer) rules: each row, column and 3×3 box contains 1–9 exactly once, and the grid is partitioned into cages whose digits sum to a given total without repetition.
+
+```bash
+python3 main.py sudoku examples/killer_hard.json
+```
+
+### CSP formulation
+
+| Component | Definition |
+|---|---|
+| Variables | 81 cells `(r, c)` |
+| Domains | `{1, …, 9}`, or `{v}` for a given cell |
+| Constraints | 27 *AllDifferent* units (9 rows, 9 columns, 9 boxes) and one sum + *AllDifferent* constraint per cage |
+
+The input is validated before solving: cages must partition all 81 cells, each cage must be orthogonally connected, and each sum must be achievable for its cage size.
+
+### Algorithm
+
+**Constraint propagation** is applied until a fixed point:
+
+1. **Elimination** — a fixed value is removed from every peer in its unit.
+2. **Hidden singles** — a digit that fits only one cell of a unit is assigned there.
+3. **Cage reduction** — all valid digit combinations of a cage are enumerated against the current domains, and only supported values are kept (generalized arc consistency for the cage constraint).
+
+**Backtracking search** selects the cell with the fewest remaining values (**MRV**, ties broken by the number of bivalue peers), tries each value on a copy of the domains, and propagates again. Empty domains or units missing a digit cut the branch immediately.
+
+`count_solutions(puzzle, limit=2)` continues the search past the first solution; a result of 1 proves that the puzzle is uniquely solvable.
+
+### Results
+
+| Instance | Givens | Cages | Search nodes | Unique solution |
+|---|---:|---:|---:|---|
+| `killer_hard.json` | 0 | 32 | 8 | Yes |
+| `killer_sample.json` | 25 | 34 | 0 | — |
+
+`killer_hard.json` follows the standard Killer Sudoku rules (cages only, no givens). It was generated from a solved grid by forming connected cages without repeated digits, and was kept only after `count_solutions` confirmed a unique solution. Propagation alone does not solve it, so the search component is exercised.
+
+**Input format:**
+
+```json
+{ "cages": [ { "sum": 11, "cells": [[0, 0], [1, 0]] } ], "givens": [[0, 0, 5]] }
+```
+
+Coordinates are 0-based; `givens` is optional.
+
+---
+
+## 4. Torso Decompositions — Metaheuristics
+
+**Problem.** [ESA SpOC 3 — Torso Decompositions](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/About). A solution is a decision vector of *n + 1* integers: a permutation of the vertices and a threshold *t*. Vertices before position *t* are eliminated; the remaining ones form the *torso*. Two objectives are optimized:
+
+- **Size** = *n − t* — maximize
+- **Width** = maximum out-degree of the torso vertices during elimination, including fill-in edges — minimize
+
+The answer is a Pareto front of at most 20 decision vectors, scored by ESA with the hypervolume indicator.
+
+```bash
+python3 main.py torso examples/easy.gr --algorithm both \
+    --steps 250 --restarts 3 --generations 20 --population 12 \
+    --problem-id small-graph --output torso_submission.json
+```
+
+### Evaluation
+
+Vertices are eliminated in permutation order. When a vertex is eliminated, its remaining neighbours become a clique (*fill-in*), and its out-degree is its number of remaining neighbours. `width(t)` is the maximum out-degree from position *t* onward, computed for all thresholds in one backward pass. Adjacency is stored as integer bitsets, so one full evaluation of `easy.gr` takes about 12 ms. The implementation reproduces the official example: permutation `(0,1,2,4,5,3,6,8,9,7)` with *t = 6* yields size 4 and width 2.
+
+By definition, the last *k* vertices of any permutation form a clique, so a torso of size *k* always has width at most *k − 1*. The challenging part of the front is therefore a large torso with a small width.
+
+### Algorithms
+
+**Min-degree construction.** Repeatedly eliminates the vertex with the smallest *current* degree (after fill-in), using a heap with lazy deletion. This is the classic greedy heuristic for treewidth. An optional per-vertex bias yields randomized variants.
+
+**Hill Climbing.** First-improvement local search over permutations, using pairwise swaps (75%) and segment reversals (25%). Restart 0 starts from the min-degree order; later restarts start from min-degree orders perturbed by random bias in [0, 2] (GRASP-style), giving diverse but high-quality starting points.
+
+**Neuroevolution.** A fixed-topology neural network (6 → 8 tanh → 1, 65 weights) scores every vertex from six structural features (normalized degree, local sparsity, neighbour degree statistics); vertices are ordered by score. A (μ + λ) evolution strategy evolves the network **weights**, not the permutation itself: the best quarter is kept (elitism), offspring receive Gaussian mutation on 35% of their weights, and the mutation step decays from 0.4 to 0.06. This is weight-only neuroevolution, not NEAT.
+
+**Search objective and Pareto front.** During search each permutation is scored by a scalar proxy that rewards large size and small width over all thresholds:
+
+`Q(π) = Σₜ (n − t) / (n · (1 + width_π(t)))`
+
+This proxy is not the ESA hypervolume. After search, `pareto_front()` evaluates every threshold of every candidate permutation, keeps the non-dominated (size, width) points, selects up to 20 evenly spread along the front, and exports them in the ESA submission format.
+
+### Results on `easy.gr`
+
+1,357 vertices, 2,280 edges, default parameters, about 7 seconds:
+
+| Metric | Degree-ordered start | Min-degree start |
+|---|---:|---:|
+| Hill Climbing proxy *Q* | 12.10 | **32.34** |
+| Width of the full graph (size 1,357) | 69 | **20** |
+| Mid-size front points (neuroevolution) | (251, 4) … (265, 18) | (248, 1) … (266, 19) |
+
+The new front dominates the previous one. The two methods are complementary: Hill Climbing contributes the large-size end of the front, and neuroevolution contributes mid-size torsos with very small width. The other official graphs (`medium`, `hard`) are available in the [ESA SpOC 3 repository](https://github.com/esa/SpOC3/tree/main/Challenge%201%20Torso%20Decompositions/data); for large graphs, start with `--algorithm hill` and lower `--steps`, `--population` and `--generations`.
+
+---
+
+## Testing
 
 ```bash
 python3 -m unittest discover -s tests -v
-python3 main.py --help
-python3 main.py queens --help
-python3 main.py sat --help
-python3 main.py sudoku --help
-python3 main.py torso --help
 ```
 
-Testet verifikojnë formatet hyrëse, kufizimet, formulën e SAT me *truth tables* të vogla, CSP, A* dhe objektivin real të Torso (përfshirë shembullin e ESA-s).
+| Test file | Coverage |
+|---|---|
+| `test_blocked_n_queens.py` | Official example with all heuristics, unsolvable boards, dead-end detection, admissibility of `admissible_matching`, input validation |
+| `test_guest_seating.py` | Cardinality encodings and a small seating formula checked against truth tables, full 100-guest CNF generation, gender balance, invalid input |
+| `test_killer_sudoku.py` | Solving, uniqueness of the no-givens puzzle, contradictory givens, invalid cages |
+| `test_torso_decomposition.py` | Fill-in widths, the official ESA example, min-degree, Hill Climbing, deterministic neuroevolution, Pareto dominance, export format |
+| `test_cli.py` | End-to-end runs of all four commands |
 
+## Limitations
 
-## Burime
+- **Blocked N-Queens:** all solutions have equal cost, so A* gains from heuristics only through ordering and pruning; `domain_pressure` does not scale to 20×20 within the expansion limit.
+- **Guest Seating:** the ±3 gender rule is interpreted per table. The cardinality constraints are encoded over all 100 guests per table, which makes the formula large (125,480 variables).
+- **Killer Sudoku:** the main instance is generated according to the official rules rather than taken from sudoku.com.
+- **Torso:** the search objective is a proxy, not the official hypervolume; results are reported for `easy.gr` only, and metaheuristics give no guarantee of global optimality.
 
-- [Udhëzimi zyrtar – Detyra 2](https://github.com/adrianymeri/Artificial-Intelligence-2026/blob/main/Detyra2.md)
-- [Blocked N-Queens benchmark](https://dtai.cs.kuleuven.be/events/ASP-competition/Benchmarks/BlockedQueens.shtml)
-- [Killer Sudoku](https://sudoku.com/killer)
-- [ESA – Torso Decompositions](https://github.com/esa/SpOC3/tree/main/Challenge%201%20Torso%20Decompositions)
+## References
+
+- [Assignment 2 — Artificial Intelligence 2026](https://github.com/adrianymeri/Artificial-Intelligence-2026/blob/main/Detyra2.md)
+- [Blocked N-Queens — ASP Competition benchmark, KU Leuven](https://dtai.cs.kuleuven.be/events/ASP-competition/Benchmarks/BlockedQueens.shtml)
+- [Killer Sudoku — sudoku.com](https://sudoku.com/killer)
+- [ESA SpOC 3 — Torso Decompositions](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/About) · [data and description](https://github.com/esa/SpOC3/tree/main/Challenge%201%20Torso%20Decompositions)
+- C. Sinz, *Towards an Optimal CNF Encoding of Boolean Cardinality Constraints*, CP 2005
+- S. Russell, P. Norvig, *Artificial Intelligence: A Modern Approach*, 4th ed. — A*, CSP and local search
