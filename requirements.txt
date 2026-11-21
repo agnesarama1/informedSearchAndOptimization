@@ -1,0 +1,3 @@
+# SAT solver for 'python main.py sat ... --solve'
+python-sat>=1.8.dev13
+# All other modules (including neural network) use the Python standard library.
