@@ -179,3 +179,29 @@ def solve(puzzle: KillerPuzzle, max_nodes: int = 200_000) -> KillerResult:
     if board is not None and not validate(puzzle,board):
         raise AssertionError('internal CSP solution failed validation')
     return KillerResult(board,expanded)
+
+
+def count_solutions(puzzle: KillerPuzzle, limit: int = 2, max_nodes: int = 200_000) -> int:
+    """Count solutions up to `limit` (limit=2 proves the puzzle is unique)."""
+    puzzle.check()
+    domains = {cell: set(DIGITS) for cell in CELLS}
+    for r,c,v in puzzle.givens:
+        domains[(r,c)] = {v}
+    found = expanded = 0
+    def search(d: dict[Cell,set[int]]) -> None:
+        nonlocal found, expanded
+        if found >= limit or not propagate(d, puzzle):
+            return
+        if all(len(x)==1 for x in d.values()):
+            found += 1
+            return
+        expanded += 1
+        if expanded > max_nodes:
+            raise RuntimeError(f'CSP expansion limit reached: {max_nodes}')
+        cell = min((c for c in CELLS if len(d[c]) > 1), key=lambda c: len(d[c]))
+        for value in sorted(d[cell]):
+            next_d = {pos: values.copy() for pos, values in d.items()}
+            next_d[cell] = {value}
+            search(next_d)
+    search(domains)
+    return found
