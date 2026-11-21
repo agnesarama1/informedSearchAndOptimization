@@ -1,0 +1,296 @@
+"""ESA Torso Decompositions: scoring, hill climbing and neuroevolution."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import random
+import math
+
+# Graph
+
+@dataclass(frozen=True)
+class Graph:
+    n: int
+    edges: frozenset[tuple[int,int]]
+
+    def __post_init__(self):
+        if self.n < 2 or any(not (0 <= a < b < self.n) for a,b in self.edges):
+            raise ValueError('graph must have n>=2 and normalized edges')
+
+    @classmethod
+    def load(cls, path: str | Path) -> 'Graph':
+        edges: set[tuple[int,int]] = set()
+        vertices: set[int] = set()
+        for line in Path(path).read_text(encoding='utf8').splitlines():
+            line = line.split('#')[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            if len(parts) != 2:
+                raise ValueError('edge-list format expects exactly two integers per line')
+            a,b = map(int,parts)
+            if a < 0 or b < 0 or a == b:
+                raise ValueError('invalid undirected edge')
+            vertices.update((a,b))
+            edges.add((min(a,b),max(a,b)))
+        if not vertices or vertices != set(range(max(vertices)+1)):
+            raise ValueError('vertex labels must be consecutive starting at 0')
+        return cls(max(vertices)+1, frozenset(edges))
+
+    def adjacency(self) -> list[set[int]]:
+        adj = [set() for _ in range(self.n)]
+        for a,b in self.edges:
+            adj[a].add(b); adj[b].add(a)
+        return adj
+
+
+# Objective
+
+def validate_permutation(graph: Graph, permutation: tuple[int,...]) -> None:
+    if len(permutation) != graph.n or set(permutation) != set(range(graph.n)):
+        raise ValueError('permutation must contain every graph vertex exactly once')
+
+
+def elimination_outdegrees(graph: Graph, permutation: tuple[int,...]) -> list[int]:
+    """Exact fill-in elimination widths, using Python-int bitsets for medium graphs."""
+    validate_permutation(graph, permutation)
+    degree: list[int] = []
+    n = graph.n
+    if n <= 10000:
+        # Bitsets store edges compactly and carry out clique completions
+        # with native integer operations instead of millions of Python loops.
+        adj = [0] * n
+        for a,b in graph.edges:
+            adj[a] |= 1 << b
+            adj[b] |= 1 << a
+        for vertex in permutation:
+            neighbors = adj[vertex]
+            degree.append(neighbors.bit_count())
+            remaining = neighbors
+            remove_v = ~(1 << vertex)
+            while remaining:
+                low = remaining & -remaining
+                u = low.bit_length() - 1
+                # Remaining neighbors become a clique on eliminating vertex.
+                adj[u] = (adj[u] | (neighbors & ~low)) & remove_v
+                remaining ^= low
+            adj[vertex] = 0
+    else:
+        # Avoid quadratic bitset memory on very large instances.
+        adj = graph.adjacency()
+        for vertex in permutation:
+            neighbors = adj[vertex]
+            degree.append(len(neighbors))
+            for u in neighbors:
+                adj[u].update(neighbors)
+                adj[u].discard(u)
+                adj[u].discard(vertex)
+            adj[vertex] = set()
+    return degree
+
+
+def widths_for_thresholds(graph: Graph, perm: tuple[int,...]) -> list[int]:
+    degrees = elimination_outdegrees(graph,perm)
+    widths = degrees.copy()
+    for i in range(graph.n-2, -1,-1):
+        widths[i] = max(degrees[i],widths[i+1])
+    return widths
+
+
+def evaluate(graph: Graph, permutation: tuple[int,...], threshold: int) -> tuple[int,int]:
+    if not (0 <= threshold < graph.n):
+        raise ValueError('threshold must be in 0..n-1')
+    return graph.n-threshold, widths_for_thresholds(graph, permutation)[threshold]
+
+
+def quality(widths: list[int]) -> float:
+    """Transparent scalar search proxy, NOT official ESA hypervolume."""
+    n = len(widths)
+    return sum((n-t)/(n*(1.0+w)) for t,w in enumerate(widths))
+
+
+# Hill Climbing
+
+def hill_climb(graph: Graph, steps: int = 250, restarts: int = 3, seed: int = 42) -> tuple[tuple[int,...],float]:
+    """First-improvement stochastic 2-swap/segment reversal, with restarts."""
+    if steps < 0 or restarts < 1:
+        raise ValueError('steps must be >=0 and restarts must be >=1')
+    rng = random.Random(seed)
+    best_perm = tuple(range(graph.n))
+    best_score = quality(widths_for_thresholds(graph, best_perm))
+    degrees = [len(neighbors) for neighbors in graph.adjacency()]
+    for restart in range(restarts):
+        # Start from low-degree ordering, then identity and random restarts.
+        # This is a simple baseline improvement, not a separate optimizer.
+        if restart == 0:
+            permutation = sorted(range(graph.n), key=lambda v: (degrees[v], v))
+        elif restart == 1:
+            permutation = list(range(graph.n))
+        else:
+            permutation = list(range(graph.n))
+            rng.shuffle(permutation)
+        current = quality(widths_for_thresholds(graph,tuple(permutation)))
+        if current > best_score:
+            best_perm, best_score = tuple(permutation), current
+        for _ in range(steps):
+            a,b = rng.sample(range(graph.n),2)
+            candidate = permutation.copy()
+            if rng.random() < .25:
+                a,b = sorted((a,b))
+                candidate[a:b+1] = reversed(candidate[a:b+1])
+            else:
+                candidate[a],candidate[b] = candidate[b],candidate[a]
+            score = quality(widths_for_thresholds(graph,tuple(candidate)))
+            if score > current + 1e-12:
+                permutation,current = candidate,score
+                if score > best_score:
+                    best_perm,best_score = tuple(permutation),score
+    return best_perm,best_score
+
+
+# Neuroevolution
+
+# Simple MLP: six graph-state features -> 8 tanh hidden units -> one score.
+INPUTS = 6
+HIDDEN = 8
+WEIGHTS = (INPUTS + 1)*HIDDEN + (HIDDEN + 1)
+
+
+def mlp(weights: list[float], features: list[float]) -> float:
+    cursor = 0
+    hidden=[]
+    for _ in range(HIDDEN):
+        value = sum(weights[cursor+i]*features[i] for i in range(INPUTS))
+        cursor += INPUTS
+        value += weights[cursor]; cursor += 1
+        hidden.append(math.tanh(value))
+    return sum(weights[cursor+i]*hidden[i] for i in range(HIDDEN)) + weights[-1]
+
+
+def neural_order(graph: Graph, genome: list[float], *, features: tuple[tuple[float, ...], ...] | None = None) -> tuple[int,...]:
+    """Use a neural network to rank graph vertices for elimination.
+
+    Static local graph features allow many candidate genomes to be evaluated
+    on full ESA-style graphs without recomputing the network for each step.
+    """
+    if len(genome) != WEIGHTS:
+        raise ValueError('neural genome has wrong length')
+    if features is None:
+        features = graph_features(graph)
+    if len(features) != graph.n:
+        raise ValueError('feature table must have one row per graph vertex')
+    scored = [(mlp(genome, list(row)), vertex) for vertex, row in enumerate(features)]
+    return tuple(vertex for _, vertex in sorted(scored))
+
+
+def graph_features(graph: Graph) -> tuple[tuple[float, ...], ...]:
+    """Compute all static graph features once, reusable across generations."""
+    adj = graph.adjacency()
+    n = graph.n
+    degrees = [len(x) for x in adj]
+    maximum = max(1,max(degrees))
+    average = sum(degrees)/n
+    all_features=[]
+    for vertex in range(n):
+        neighbors = adj[vertex]
+        d = degrees[vertex]
+        links = sum(len(neighbors & adj[u]) for u in neighbors)/2
+        features = [d/maximum,
+                    d/max(1,n-1),
+                    (d*(d-1)/2-links)/max(1,d*(d-1)/2),
+                    (sum(degrees[u] for u in neighbors)/max(1,d))/maximum,
+                    (max((degrees[u] for u in neighbors),default=0))/maximum,
+                    d/max(1,average)]
+        all_features.append(tuple(features))
+    return tuple(all_features)
+
+
+def neuroevolution(graph: Graph, generations: int = 20, population: int = 12,
+                   seed: int = 42) -> tuple[tuple[int,...],float]:
+    """(mu+lambda) evolution strategy optimizing *neural network weights*."""
+    if population < 4 or generations < 0:
+        raise ValueError('population>=4 and generations>=0 are required')
+    rng = random.Random(seed)
+    features = graph_features(graph)
+    genomes = [[rng.gauss(0, 0.75) for _ in range(WEIGHTS)] for _ in range(population)]
+    best_perm: tuple[int,...] | None = None
+    best_fitness = -1.0
+    # Elitism preserves genomes, hence reuse already-scored permutations.
+    score_cache: dict[tuple[int,...],float] = {}
+    def assess(genome: list[float]) -> tuple[float,tuple[int,...]]:
+        perm = neural_order(graph,genome,features=features)
+        if perm not in score_cache:
+            score_cache[perm] = quality(widths_for_thresholds(graph,perm))
+        return score_cache[perm], perm
+    for gen in range(generations+1):
+        scored = sorted((( *assess(g), g) for g in genomes), key=lambda x:x[0], reverse=True)
+        if scored[0][0] > best_fitness:
+            best_fitness,best_perm = scored[0][0],scored[0][1]
+        if gen == generations:
+            break
+        elite_count = max(2,population//4)
+        elites = [g.copy() for _,_,g in scored[:elite_count]]
+        children = elites.copy()
+        sigma = max(.06, .4*(1-gen/max(1,generations)))
+        while len(children) < population:
+            parent = rng.choice(elites)
+            child = [w + rng.gauss(0,sigma) if rng.random()<.35 else w for w in parent]
+            children.append(child)
+        genomes = children
+    assert best_perm is not None
+    return best_perm,best_fitness
+
+
+# Pareto
+
+@dataclass(frozen=True)
+class TorsoVector:
+    permutation: tuple[int, ...]
+    threshold: int
+    size: int
+    width: int
+    algorithm: str
+
+    def vector(self) -> list[int]:
+        return [*self.permutation, self.threshold]
+
+def pareto_front(graph: Graph, candidates: list[tuple[str,tuple[int,...]]], limit: int = 20) -> list[TorsoVector]:
+    """Non-dominated solutions: maximize size and minimize width; <=20."""
+    if not 1 <= limit <= 20:
+        raise ValueError('ESA permits 1..20 solution vectors')
+    if not candidates:
+        raise ValueError('at least one candidate permutation required')
+    points=[]
+    for method,permutation in candidates:
+        widths=widths_for_thresholds(graph,permutation)
+        for t,w in enumerate(widths):
+            points.append(TorsoVector(permutation,t,graph.n-t,w,method))
+    # Same size: retain smallest width; global: increasing sizes should
+    # strictly cost more width to be non-dominated.
+    by_size:dict[int,TorsoVector]={}
+    for entry in points:
+        previous=by_size.get(entry.size)
+        if previous is None or entry.width<previous.width:
+            by_size[entry.size]=entry
+    front=[]
+    best_width=math.inf
+    for size in sorted(by_size,reverse=True):
+        point=by_size[size]
+        if point.width < best_width:
+            front.append(point)
+            best_width=point.width
+    if len(front)>limit:
+        # Evenly-spaced points along size-sorted approximation incl endpoints.
+        chosen = ({0} if limit == 1 else
+                  {round(i*(len(front)-1)/(limit-1)) for i in range(limit)})
+        front=[p for i,p in enumerate(front) if i in chosen]
+    return sorted(front, key=lambda x:x.size)
+
+
+def submission(front: list[TorsoVector], problem_id: str) -> list[dict]:
+    if problem_id not in ('small-graph','medium-graph','large-graph'):
+        raise ValueError('ESA problem IDs: small-graph, medium-graph, large-graph')
+    if not 1 <= len(front) <= 20:
+        raise ValueError('ESA accepts between 1 and 20 decision vectors')
+    return [{'decisionVector':[p.vector() for p in front],
+             'problem':problem_id,'challenge':'spoc-3-torso-decompositions'}]
