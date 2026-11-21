@@ -43,6 +43,33 @@ def validate_solution(problem: QueenProblem, placement: tuple[int, ...]) -> bool
 
 # Heuristics
 
+HEURISTICS = ('remaining', 'blocked_pressure', 'domain_pressure', 'admissible_matching')
+
+
+def _has_perfect_matching(problem: QueenProblem, state: tuple[int, ...]) -> bool:
+    """Relaxed problem: remaining rows must get distinct free columns (like rooks).
+
+    Allowed squares: not blocked, column unused, not attacked diagonally by a
+    placed queen. Diagonal conflicts between *future* queens are ignored, so
+    this is a relaxation: if even it has no solution, the real state has none.
+    """
+    rows = range(len(state), problem.n)
+    options = {r: legal_columns(problem, state, r) for r in rows}
+    match_col: dict[int, int] = {}   # column -> row
+
+    def augment(row: int, seen: set[int]) -> bool:
+        for col in options[row]:
+            if col in seen:
+                continue
+            seen.add(col)
+            if col not in match_col or augment(match_col[col], seen):
+                match_col[col] = row
+                return True
+        return False
+
+    return all(augment(r, set()) for r in sorted(rows, key=lambda r: len(options[r])))
+
+
 def heuristic(problem: QueenProblem, state: tuple[int, ...], name: str) -> float:
     missing = problem.n - len(state)
     if name == 'remaining':
@@ -54,6 +81,11 @@ def heuristic(problem: QueenProblem, state: tuple[int, ...], name: str) -> float
     if name == 'domain_pressure':
         candidate_counts = [len(legal_columns(problem, state, r)) for r in range(len(state), problem.n)]
         return missing + sum((problem.n - x) / problem.n for x in candidate_counts)
+    if name == 'admissible_matching':
+        # Built from what heuristics #2/#3 measure (blocked squares and remaining
+        # options per row), keeping only the part that never overestimates:
+        # h = N - k if the relaxed rook matching exists, otherwise infinity.
+        return float(missing) if _has_perfect_matching(problem, state) else float('inf')
     raise ValueError(f'unknown heuristic {name!r}')
 
 
@@ -65,21 +97,22 @@ class QueenResult:
     expanded: int
     generated: int
     heuristic: str
+    pruned: int = 0
 
 
 def solve_astar(problem: QueenProblem, heuristic_name: str = 'remaining', max_expanded: int = 500_000) -> QueenResult:
-    if heuristic_name not in ('remaining', 'blocked_pressure', 'domain_pressure'):
+    if heuristic_name not in HEURISTICS:
         raise ValueError('unknown heuristic')
     sequence = count()
     # An A* heap with f=g+h; secondary tie-break uses most-constrained
     # continuation to improve performance without misrepresenting h.
     queue: list[tuple[float, float, int, tuple[int, ...]]] = []
     heappush(queue, (heuristic(problem, (), heuristic_name), 0, next(sequence), ()))
-    expanded = generated = 0
+    expanded = generated = pruned = 0
     while queue:
         _, _, _, state = heappop(queue)
         if len(state) == problem.n:
-            return QueenResult(state, expanded, generated, heuristic_name)
+            return QueenResult(state, expanded, generated, heuristic_name, pruned)
         if expanded >= max_expanded:
             raise RuntimeError(f'A* node expansion limit reached: {max_expanded}')
         expanded += 1
@@ -95,9 +128,12 @@ def solve_astar(problem: QueenProblem, heuristic_name: str = 'remaining', max_ex
         for child in children:
             g = len(child)
             h = heuristic(problem, child, heuristic_name)
+            if h == float('inf'):
+                pruned += 1      # proven dead end, never enters the open list
+                continue
             heappush(queue, (g+h, -g, next(sequence), child))
             generated += 1
-    return QueenResult(None, expanded, generated, heuristic_name)
+    return QueenResult(None, expanded, generated, heuristic_name, pruned)
 
 
 # Io

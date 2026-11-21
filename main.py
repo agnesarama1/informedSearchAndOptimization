@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ai_optimization.blocked_n_queens import parse_asp, solve_astar, asp_output, validate_solution
+from ai_optimization.blocked_n_queens import HEURISTICS, parse_asp, solve_astar, asp_output, validate_solution
 from ai_optimization.guest_seating import Seating, encode, solve as solve_sat
 from ai_optimization.killer_sudoku import KillerPuzzle, solve as solve_killer
 from ai_optimization.torso_decomposition import Graph, hill_climb, neuroevolution, pareto_front, submission
@@ -15,8 +15,8 @@ def main(argv: list[str] | None = None) -> int:
     sub=parser.add_subparsers(dest='problem',required=True)
     queens=sub.add_parser('queens',help='Blocked N-Queens A* with heuristics')
     queens.add_argument('instance',type=Path)
-    queens.add_argument('--heuristic',choices=['remaining','blocked_pressure','domain_pressure','all'],default='all')
-    queens.add_argument('--max-expanded',type=int,default=500000)
+    queens.add_argument('--heuristic',choices=[*HEURISTICS,'all'],default='all')
+    queens.add_argument('--max-expanded',type=int,default=20000)
     sat=sub.add_parser('sat',help='SAT CNF for guest seating, optionally solve')
     sat.add_argument('instance',type=Path)
     sat.add_argument('--output',type=Path,default=Path('seating.cnf'))
@@ -37,10 +37,14 @@ def main(argv: list[str] | None = None) -> int:
     args=parser.parse_args(argv)
     if args.problem == 'queens':
         instance=parse_asp(args.instance)
-        names=('remaining','blocked_pressure','domain_pressure') if args.heuristic=='all' else (args.heuristic,)
+        names=HEURISTICS if args.heuristic=='all' else (args.heuristic,)
         for name in names:
-            result=solve_astar(instance,name,args.max_expanded)
-            print(f'Heuristic: {name}; expanded={result.expanded}, generated={result.generated}')
+            try:
+                result=solve_astar(instance,name,args.max_expanded)
+            except RuntimeError as exc:
+                print(f'Heuristic: {name}; {exc}')
+                continue
+            print(f'Heuristic: {name}; expanded={result.expanded}, generated={result.generated}, pruned={result.pruned}')
             if result.placement is None:
                 print('UNSAT (no valid placement)')
             else:
