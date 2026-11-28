@@ -1,4 +1,4 @@
-"""Blocked N-Queens: board validation, three heuristics and A* search."""
+"""Blocked N-Queens: board validation, four heuristics (one admissible) and A* search."""
 from __future__ import annotations
 
 from dataclasses import dataclass

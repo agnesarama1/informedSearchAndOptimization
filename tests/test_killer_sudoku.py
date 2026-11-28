@@ -31,6 +31,16 @@ class TestKiller(unittest.TestCase):
         self.assertTrue(sudoku_valid(puzzle,result.board))
         self.assertGreater(result.expanded,0)
 
+    def test_sudoku_com_puzzle(self):
+        # Puzzle transcribed from sudoku.com/killer: unique with and without givens.
+        puzzle=KillerPuzzle.load(ROOT/'examples/killer_sudoku_com.json')
+        self.assertEqual(count_solutions(puzzle,limit=2),1)
+        result=solve_sudoku(puzzle)
+        self.assertTrue(sudoku_valid(puzzle,result.board))
+        cages_only=KillerPuzzle(puzzle.cages)
+        self.assertEqual(count_solutions(cages_only,limit=2),1)
+        self.assertEqual(solve_sudoku(cages_only).board,result.board)
+
     def test_contradictory_givens(self):
         p=KillerPuzzle.load(ROOT/'examples/killer_sample.json')
         p=KillerPuzzle(p.cages,((0,0,5),(0,1,5)))
