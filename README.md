@@ -2,7 +2,7 @@
 
 Solutions to the four problems of **Assignment 2 — Artificial Intelligence 2026**: informed search (A*), Boolean satisfiability (SAT), constraint programming (CSP) and metaheuristic optimization.
 
-All algorithms are implemented from scratch in Python using only the standard library. The single external dependency, [PySAT](https://pysathq.github.io/), is used only to run a SAT solver on the generated formula. Every solution is checked by an independent validator, and the project ships with 29 unit and end-to-end tests.
+All algorithms are implemented from scratch in Python using only the standard library. The single external dependency, [PySAT](https://pysathq.github.io/), is used only to run a SAT solver on the generated formula. Every solution is checked by an independent validator, and the project ships with 30 unit and end-to-end tests.
 
 | # | Problem | Technique | Module |
 |---|---|---|---|
@@ -72,10 +72,13 @@ Each module follows the same pipeline: **parse input → build model → run alg
 | `blocked_4.asp` | Official 4×4 example from the KU Leuven benchmark |
 | `blocked_20.asp` | 20×20 board with 20 blocked squares |
 | `seating_100.json` | 100 guests (50 M / 50 F), 10 tables, 5 *apart* and 4 *together* pairs |
+| `killer_sudoku_com.json` | Killer Sudoku from [sudoku.com/killer](https://sudoku.com/killer) (Easy), 32 cages, 31 givens |
 | `killer_hard.json` | Killer Sudoku with no givens, 32 cages, unique solution |
 | `killer_sample.json` | Easier Killer Sudoku with 25 givens |
 | `torso_example.gr` | 10-vertex example graph from the ESA challenge description |
 | `easy.gr` | Official ESA SpOC 3 *easy* graph (1,357 vertices, 2,280 edges) |
+| `medium.gr` | Official ESA SpOC 3 *medium* graph (1,399 vertices, 13,799 edges) |
+| `hard.gr` | Official ESA SpOC 3 *hard* graph (2,426 vertices, 253,895 edges) |
 
 ---
 
@@ -162,6 +165,38 @@ One Boolean variable per guest–table pair, 100 × 10 = 1,000 primary variables
 | 5 | Pair (*a*, *b*) sits together | `(¬x[a,t] ∨ x[b,t]) ∧ (¬x[b,t] ∨ x[a,t])`, i.e. `x[a,t] ↔ x[b,t]` |
 | 6 | Gender balance ±3 | 4 ≤ men at the table ≤ 6, sequential counter |
 
+### SAT formula
+
+Let *G* = {1, …, 100} be the guests, *T* = {1, …, 10} the tables, *Men* ⊆ *G* the male guests, *A* the pairs that must sit apart and *S* the pairs that must sit together. The formula is the conjunction
+
+$$
+\Phi = \Phi_{\text{one}} \wedge \Phi_{\text{cap}} \wedge \Phi_{\text{apart}} \wedge \Phi_{\text{together}} \wedge \Phi_{\text{gender}}
+$$
+
+where
+
+$$
+\Phi_{\text{one}} = \bigwedge_{g \in G} \Big( \bigvee_{t \in T} x_{g,t} \Big) \wedge \bigwedge_{g \in G} \; \bigwedge_{t < t'} \big( \neg x_{g,t} \vee \neg x_{g,t'} \big)
+$$
+
+$$
+\Phi_{\text{cap}} = \bigwedge_{t \in T} \Big( \sum_{g \in G} x_{g,t} = 10 \Big)
+$$
+
+$$
+\Phi_{\text{apart}} = \bigwedge_{(a,b) \in A} \; \bigwedge_{t \in T} \big( \neg x_{a,t} \vee \neg x_{b,t} \big)
+$$
+
+$$
+\Phi_{\text{together}} = \bigwedge_{(a,b) \in S} \; \bigwedge_{t \in T} \big( \neg x_{a,t} \vee x_{b,t} \big) \wedge \big( \neg x_{b,t} \vee x_{a,t} \big)
+$$
+
+$$
+\Phi_{\text{gender}} = \bigwedge_{t \in T} \Big( 4 \le \sum_{g \in Men} x_{g,t} \le 6 \Big)
+$$
+
+The cardinality constraints in Φ_cap and Φ_gender are not clauses by themselves; each is translated to CNF with the sequential counter described below. A seating exists if and only if Φ is satisfiable, and a satisfying assignment gives the table of every guest.
+
 **Gender bound.** With capacity 10, *F = 10 − M*, so `|M − F| ≤ 3` becomes `|2M − 10| ≤ 3`, i.e. `3.5 ≤ M ≤ 6.5`. Since *M* is an integer, `4 ≤ M ≤ 6`. The bound on women follows from the capacity constraint and is not encoded twice, which keeps the formula about 20% smaller.
 
 **Cardinality encoding.** A naive at-most-*k* constraint needs one clause for every subset of *k + 1* variables, about 10¹³ clauses for *n = 100, k = 10*. The project uses the sequential counter of [Sinz (2005)](https://doi.org/10.1007/11564751_73), which introduces auxiliary counter variables and needs only *O(n·k)* clauses. At-least-*k* is encoded as at-most-(*n − k*) over negated literals.
@@ -184,6 +219,7 @@ The formula is written in standard **DIMACS** format and can be passed to any SA
 **Problem.** Fill a 9×9 grid following the [Killer Sudoku](https://sudoku.com/killer) rules: each row, column and 3×3 box contains 1–9 exactly once, and the grid is partitioned into cages whose digits sum to a given total without repetition.
 
 ```bash
+python3 main.py sudoku examples/killer_sudoku_com.json
 python3 main.py sudoku examples/killer_hard.json
 ```
 
@@ -213,8 +249,12 @@ The input is validated before solving: cages must partition all 81 cells, each c
 
 | Instance | Givens | Cages | Search nodes | Unique solution |
 |---|---:|---:|---:|---|
+| `killer_sudoku_com.json` | 31 | 32 | 0 | Yes |
+| `killer_sudoku_com.json`, cages only | 0 | 32 | 4 | Yes |
 | `killer_hard.json` | 0 | 32 | 8 | Yes |
 | `killer_sample.json` | 25 | 34 | 0 | — |
+
+`killer_sudoku_com.json` was transcribed from an Easy puzzle on [sudoku.com/killer](https://sudoku.com/killer), with the cages and the digits the site shows at the start. With these givens propagation alone solves it. With the givens removed, the cages alone still define a unique solution, and the solver needs 4 search nodes.
 
 `killer_hard.json` follows the standard Killer Sudoku rules (cages only, no givens). It was generated from a solved grid by forming connected cages without repeated digits, and was kept only after `count_solutions` confirmed a unique solution. Propagation alone does not solve it, so the search component is exercised.
 
@@ -273,7 +313,29 @@ This proxy is not the ESA hypervolume. After search, `pareto_front()` evaluates 
 | Width of the full graph (size 1,357) | 69 | **20** |
 | Mid-size front points (neuroevolution) | (251, 4) … (265, 18) | (248, 1) … (266, 19) |
 
-The new front dominates the previous one. The two methods are complementary: Hill Climbing contributes the large-size end of the front, and neuroevolution contributes mid-size torsos with very small width. The other official graphs (`medium`, `hard`) are available in the [ESA SpOC 3 repository](https://github.com/esa/SpOC3/tree/main/Challenge%201%20Torso%20Decompositions/data); for large graphs, start with `--algorithm hill` and lower `--steps`, `--population` and `--generations`.
+The new front dominates the previous one. The two methods are complementary: Hill Climbing contributes the large-size end of the front, and neuroevolution contributes mid-size torsos with very small width.
+
+### Results on all three official graphs
+
+```bash
+python3 main.py torso examples/easy.gr   --algorithm both --steps 250 --restarts 3 --generations 20 --population 12 --problem-id small-graph  --output torso_submission.json
+python3 main.py torso examples/medium.gr --algorithm both --steps 250 --restarts 3 --generations 20 --population 12 --problem-id medium-graph --output torso_medium.json
+python3 main.py torso examples/hard.gr   --algorithm both --steps 100 --restarts 2 --generations 10 --population 8  --problem-id large-graph  --output torso_large.json
+```
+
+| Graph | Vertices | Edges | Avg. degree | Width of full graph | Best non-trivial points | Quality of front |
+|---|---:|---:|---:|---:|---|---|
+| `easy` | 1,357 | 2,280 | 3.4 | 20 | (248, 1), (256, 9), (266, 19) | Good |
+| `medium` | 1,399 | 13,799 | 19.7 | 277 | (144, 117), (406, 146), (525, 262) | Moderate |
+| `hard` | 2,426 | 253,895 | 209.3 | 499 | (424, 420), (477, 473) | Weak |
+
+A point with width = size − 1 is *trivial*: the last *k* vertices of any permutation form a clique, so every permutation reaches it without search. The value of a front lies in points whose width is clearly smaller than size − 1.
+
+- **easy:** neuroevolution finds large torsos of very small width, and the min-degree start keeps the width of the full graph at 20.
+- **medium:** Hill Climbing lowers the full-graph width from 285 (min-degree) to 277, and neuroevolution finds mid-size torsos well below the trivial bound, e.g. 406 vertices with width 146.
+- **hard:** the graph is about 100 times denser than `easy`, and one evaluation takes about 0.15 s, so the search budget covers only about 300 evaluations. Within it, the full-graph width stays at the min-degree value of 499 and the front stays close to the trivial bound.
+
+Front quality falls as density grows. A larger budget (more steps, restarts and generations) is expected to improve `medium` and `hard`; competition entries ran for hours.
 
 ---
 
@@ -287,7 +349,7 @@ python3 -m unittest discover -s tests -v
 |---|---|
 | `test_blocked_n_queens.py` | Official example with all heuristics, unsolvable boards, dead-end detection, admissibility of `admissible_matching`, input validation |
 | `test_guest_seating.py` | Cardinality encodings and a small seating formula checked against truth tables, full 100-guest CNF generation, gender balance, invalid input |
-| `test_killer_sudoku.py` | Solving, uniqueness of the no-givens puzzle, contradictory givens, invalid cages |
+| `test_killer_sudoku.py` | Solving, the sudoku.com puzzle with and without givens, uniqueness of the no-givens puzzle, contradictory givens, invalid cages |
 | `test_torso_decomposition.py` | Fill-in widths, the official ESA example, min-degree, Hill Climbing, deterministic neuroevolution, Pareto dominance, export format |
 | `test_cli.py` | End-to-end runs of all four commands |
 
@@ -295,8 +357,8 @@ python3 -m unittest discover -s tests -v
 
 - **Blocked N-Queens:** all solutions have equal cost, so A* gains from heuristics only through ordering and pruning; `domain_pressure` does not scale to 20×20 within the expansion limit.
 - **Guest Seating:** the ±3 gender rule is interpreted per table. The cardinality constraints are encoded over all 100 guests per table, which makes the formula large (125,480 variables).
-- **Killer Sudoku:** the main instance is generated according to the official rules rather than taken from sudoku.com.
-- **Torso:** the search objective is a proxy, not the official hypervolume; results are reported for `easy.gr` only, and metaheuristics give no guarantee of global optimality.
+- **Killer Sudoku:** sudoku.com offers no export, so its puzzle was transcribed by hand from the website.
+- **Torso:** the search objective is a proxy, not the official hypervolume; results on `medium` and `hard` come from a short run (under a few minutes) and stay close to the trivial bound on `hard`; metaheuristics give no guarantee of global optimality.
 
 ## References
 

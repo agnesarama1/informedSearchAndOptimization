@@ -4,7 +4,7 @@ __pycache__/
 .venv/
 .DS_Store
 *.cnf
-torso_submission.json
+torso_*.json
 *.egg-info/
 .idea/
 docs/MBROJTJA.md
