@@ -40,3 +40,19 @@ class TestCLI(unittest.TestCase):
             self.assertIn('Non-dominated solutions', output)
             self.assertIn('Final ESA score: -', output)
             self.assertTrue(Path(destination).exists())
+
+    def test_torso_dynamic_cli_progress_and_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'dynamic.json'
+            output = self.run_cli(
+                'torso', str(ROOT / 'examples/torso_example.gr'),
+                '--algorithm', 'neuro', '--neuro-variant', 'dynamic', '--neuro-progress',
+                '--generations', '0', '--population', '4', '--output', str(destination),
+            )
+            self.assertIn('Neuroevolution dynamic generation=0 best_fitness=', output)
+            self.assertIn('unique_permutations=', output)
+            self.assertIn('genome_cache_hits=', output)
+            self.assertIn('permutation_cache_hits=', output)
+            self.assertIn('elapsed_seconds=', output)
+            self.assertIn('Final ESA score: -', output)
+            self.assertTrue(destination.exists())

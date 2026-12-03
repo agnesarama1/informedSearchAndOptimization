@@ -1,11 +1,13 @@
 """ESA Torso Decompositions: scoring, hill climbing and neuroevolution."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 import random
 import heapq
 import math
+from time import perf_counter
 
 # Graph
 
@@ -301,42 +303,150 @@ def graph_features(graph: Graph) -> tuple[tuple[float, ...], ...]:
     return tuple(all_features)
 
 
+def dynamic_neural_order(graph: Graph, genome: list[float]) -> tuple[int, ...]:
+    """Rank the current torso after every elimination, with vertex-ID tie breaking."""
+    if len(genome) != WEIGHTS:
+        raise ValueError('neural genome has wrong length')
+
+    original = [0] * graph.n
+    for a, b in graph.edges:
+        original[a] |= 1 << b
+        original[b] |= 1 << a
+    adjacency = original.copy()
+    initial_degrees = [neighbors.bit_count() for neighbors in original]
+    degree_scale = graph.n - 1
+    feature_scores: dict[tuple[int, int, int], float] = {}
+
+    def rank(degree: int, original_remaining: int, initial: int) -> float:
+        key = (degree, original_remaining, initial)
+        if key not in feature_scores:
+            fill = degree - original_remaining
+            lost = initial - original_remaining
+            # Fixed scales keep scores of unaffected vertices valid.
+            feature_scores[key] = mlp(genome, [
+                degree / degree_scale,
+                original_remaining / degree_scale,
+                fill / degree_scale,
+                fill / max(1, degree),
+                lost / max(1, initial),
+                initial / degree_scale,
+            ])
+        return feature_scores[key]
+
+    scores = {
+        v: rank(degree, degree, degree) for v, degree in enumerate(initial_degrees)
+    }
+    heap = [(score, v) for v, score in scores.items()]
+    heapq.heapify(heap)
+    permutation = []
+    while scores:
+        score, vertex = heapq.heappop(heap)
+        if scores.get(vertex) != score:
+            continue
+        del scores[vertex]
+        permutation.append(vertex)
+        neighbors = adjacency[vertex]
+        keep = ~(1 << vertex)
+        pending = neighbors
+        while pending:
+            bit = pending & -pending
+            u = bit.bit_length() - 1
+            updated = (adjacency[u] | (neighbors ^ bit)) & keep
+            adjacency[u] = updated
+            new_score = rank(updated.bit_count(), (updated & original[u]).bit_count(),
+                             initial_degrees[u])
+            if new_score != scores[u]:
+                scores[u] = new_score
+                heapq.heappush(heap, (new_score, u))
+            pending ^= bit
+        # Bound stale entries accumulated by lazy updates on dense graphs.
+        if len(heap) > 3 * len(scores):
+            heap = [(current_score, v) for v, current_score in scores.items()]
+            heapq.heapify(heap)
+    return tuple(permutation)
+
+
+@dataclass(frozen=True)
+class NeuroProgress:
+    generation: int
+    best_fitness: int
+    unique_permutations: int
+    genome_cache_hits: int
+    permutation_cache_hits: int
+    penalized_permutations: int
+    elapsed_seconds: float
+
+
 def neuroevolution(graph: Graph, generations: int = 20, population: int = 12,
-                   seed: int = 42, *, archive=None) -> tuple[tuple[int,...],float]:
-    """(mu+lambda) evolution strategy optimizing *neural network weights*."""
+                   seed: int = 42, *, archive=None, variant: str = 'static',
+                   progress: Callable[[NeuroProgress], None] | None = None
+                   ) -> tuple[tuple[int, ...], int]:
+    """Evolve neural weights with static or fill-in-aware permutation construction."""
     if population < 4 or generations < 0:
         raise ValueError('population>=4 and generations>=0 are required')
+    if variant not in ('static', 'dynamic'):
+        raise ValueError('unknown Neuroevolution variant')
+    start = perf_counter()
     rng = random.Random(seed)
-    features = graph_features(graph)
+    features = graph_features(graph) if variant == 'static' else None
     genomes = [[rng.gauss(0, 0.75) for _ in range(WEIGHTS)] for _ in range(population)]
-    best_perm: tuple[int,...] | None = None
-    best_fitness = -math.inf
-    # Elitism preserves genomes, hence reuse already-scored permutations.
-    score_cache: dict[tuple[int,...],float] = {}
-    def assess(genome: list[float]) -> tuple[float,tuple[int,...]]:
-        perm = neural_order(graph,genome,features=features)
-        if perm not in score_cache:
-            widths = widths_for_thresholds(graph,perm)
-            record_candidate(archive, "neuro", perm, widths)
+    if variant == 'dynamic':
+        # Seed one genome whose score increases strictly with current degree.
+        # This gives the population a min-degree policy alongside random policies.
+        genomes[0] = [0.0] * WEIGHTS
+        genomes[0][0] = 1.0
+        genomes[0][-HIDDEN - 1] = 1.0
+
+    best_perm = None
+    best_fitness = -1
+    score_cache: dict[tuple[int, ...], int] = {}
+    genome_cache: dict[tuple[float, ...], tuple[int, ...]] = {}
+    genome_hits = permutation_hits = penalized = 0
+
+    def assess(genome: list[float]) -> tuple[int, tuple[int, ...]]:
+        nonlocal genome_hits, permutation_hits, penalized
+        key = tuple(genome)
+        if key in genome_cache:
+            genome_hits += 1
+            perm = genome_cache[key]
+            return score_cache[perm], perm
+
+        if variant == 'dynamic':
+            perm = dynamic_neural_order(graph, genome)
+        else:
+            perm = neural_order(graph, genome, features=features)
+        genome_cache[key] = perm
+        if perm in score_cache:
+            permutation_hits += 1
+        else:
+            widths = widths_for_thresholds(graph, perm)
+            penalized += widths[0] > ESA_MAX_WIDTH
+            record_candidate(archive, 'neuro' if variant == 'static' else 'neuro-dynamic',
+                             perm, widths)
             score_cache[perm] = quality(widths)
         return score_cache[perm], perm
-    for gen in range(generations+1):
-        scored = sorted((( *assess(g), g) for g in genomes), key=lambda x:x[0], reverse=True)
-        if scored[0][0] > best_fitness:
-            best_fitness,best_perm = scored[0][0],scored[0][1]
+
+    for gen in range(generations + 1):
+        scored = sorted(((*assess(g), g) for g in genomes), key=lambda x: x[0], reverse=True)
+        score, permutation, _ = scored[0]
+        if score > best_fitness:
+            best_fitness, best_perm = score, permutation
+        if progress is not None:
+            progress(NeuroProgress(gen, best_fitness, len(score_cache), genome_hits,
+                                   permutation_hits, penalized, perf_counter() - start))
         if gen == generations:
             break
-        elite_count = max(2,population//4)
-        elites = [g.copy() for _,_,g in scored[:elite_count]]
+        elite_count = max(2, population // 4)
+        elites = [g.copy() for _, _, g in scored[:elite_count]]
         children = elites.copy()
-        sigma = max(.06, .4*(1-gen/max(1,generations)))
+        sigma = max(.06, .4 * (1 - gen / max(1, generations)))
         while len(children) < population:
             parent = rng.choice(elites)
-            child = [w + rng.gauss(0,sigma) if rng.random()<.35 else w for w in parent]
+            child = [w + rng.gauss(0, sigma) if rng.random() < .35 else w for w in parent]
             children.append(child)
         genomes = children
     assert best_perm is not None
-    return best_perm,best_fitness
+    return best_perm, best_fitness
 
 
 # Pareto

@@ -2,7 +2,7 @@
 
 Solutions to the four problems of **Assignment 2 — Artificial Intelligence 2026**: informed search (A*), Boolean satisfiability (SAT), constraint programming (CSP) and metaheuristic optimization.
 
-All algorithms are implemented from scratch in Python using only the standard library. The single core external dependency, [PySAT](https://pysathq.github.io/), is used only to run a SAT solver on the generated formula. Every solution is checked by an independent validator, and the project ships with 34 unit and end-to-end tests.
+All algorithms are implemented from scratch in Python using only the standard library. The single core external dependency, [PySAT](https://pysathq.github.io/), is used only to run a SAT solver on the generated formula. Every solution is checked by an independent validator, and the project ships with 38 unit and end-to-end tests.
 
 | # | Problem | Technique | Module |
 |---|---|---|---|
@@ -289,15 +289,18 @@ ESA minimizes both `(width, threshold)`. It computes the dominated hypervolume o
 
 **Hill Climbing.** First-improvement search over permutations, using pairwise swaps (75%) and segment reversals (25%). The first restart starts from the min-degree order. Each candidate permutation is scored by the hypervolume of up to 20 selected points across its thresholds. A move is accepted when it increases that hypervolume.
 
-**Neuroevolution.** A fixed 6–8–1 network ranks vertices by score. Its eight hidden units use tanh and its output is linear. The genome has **56 weights and 9 biases**. Its six static inputs describe normalized vertex degrees, neighbourhood sparsity and neighbour degrees. Each generation keeps the top quarter of the genomes, with a minimum of two elites, and generates mutated copies. Fitness is the hypervolume of up to 20 selected points across the thresholds of the permutation produced by the network.
+**Neuroevolution.** A fixed 6–8–1 network ranks vertices by score. Its eight hidden units use tanh and its output is linear. The genome has **56 weights and 9 biases**. Each generation keeps the top quarter of the genomes, with a minimum of two elites, and fills the next population with mutated copies. Fitness is the hypervolume of up to 20 selected points across the thresholds of the permutation produced by the network.
+
+- **Static (`--neuro-variant static`, default).** Compute degree, neighbourhood sparsity and neighbour-degree features on the original graph and rank the vertices once per distinct genome.
+- **Dynamic (`--neuro-variant dynamic`).** After each pivot, complete its neighbourhood with fill-in edges and remove it. Recompute the ranks of its surviving neighbours before choosing the next pivot. The six inputs describe current degree, surviving original degree, fill-in degree, fill-in fraction, lost original-neighbour fraction and initial degree. Their scales are fixed for the graph, so vertices outside the pivot's neighbourhood retain valid scores. A heap selects the lowest neural score, breaking ties by vertex ID. One initial genome implements min-degree and the remaining genomes start randomly. The flag also selects the Neuroevolution variant when using `--algorithm both`.
 
 **Pareto archive and export.** The archive keeps the smallest width seen for each torso size, with its permutation and threshold. It can retain points from a Hill Climbing candidate even when the move is rejected. For both per-permutation fitness and final export, dominated pairs are removed and the point with the smallest exclusive hypervolume contribution is repeatedly removed until at most 20 remain. The JSON export contains a single record with the `challenge`, `problem` and `decisionVector` fields. Each entry in `decisionVector` is one complete permutation followed by its threshold.
 
-**Computational optimizations.** Integer bitsets represent adjacency for the ESA graphs. A single elimination pass computes all degrees for a permutation, and a backward pass computes the suffix maxima for every threshold. Neuroevolution computes static features once per graph and caches the fitness of previously evaluated permutations.
+**Computational optimizations.** Integer bitsets represent adjacency for the ESA graphs. A single elimination pass computes all degrees for a permutation, and a backward pass computes the suffix maxima for every threshold. Neuroevolution caches the permutation for each evaluated genome and the fitness for each distinct permutation. This skips reconstruction for unchanged elites and skips rescoring when different genomes produce the same permutation. The dynamic variant also reuses neural scores for identical feature states within a permutation. Use `--neuro-progress` for generation number, best per-permutation hypervolume, unique permutations, both cache-hit counts, penalized permutations and elapsed search time. Generation zero evaluates the initial population.
 
 ### Results on all three official graphs
 
-The saved Neuroevolution submissions use 20 generations, a population of 12 and seed 42. These commands write new outputs in the repository root. The verified submissions are in [submissions/](submissions/).
+The saved static Neuroevolution submissions use 20 generations, a population of 12 and seed 42. These commands write new outputs in the repository root. The verified submissions are in [submissions/](submissions/).
 
 ```bash
 python3 main.py torso examples/easy.gr --algorithm neuro --generations 20 --population 12 --seed 42 --problem-id small-graph --output torso_easy_neuro.json
@@ -312,6 +315,41 @@ python3 main.py torso examples/hard.gr --algorithm neuro --generations 20 --popu
 | Hard | 2,426 | 20 | 4,851,987 | −4,851,987 | 14.195 s |
 
 Evaluation times cover serial execution of ESA’s fitness function on the saved vectors and ESA’s score aggregation. Optimization runtime measures the search that produced those vectors and is separate.
+
+### Static and dynamic comparison
+
+To repeat the matched comparison, run from the repository root. Each budget uses seed 42, and each variant writes to a separate file under `results/`. Use `generations=0 population=4` for the initial-population experiment and `generations=4 population=6` for the intermediate budget.
+
+```bash
+generations=20
+population=12
+mkdir -p results/neuro
+for graph in easy medium hard; do
+    case "$graph" in
+        easy) problem=small-graph ;;
+        medium) problem=medium-graph ;;
+        hard) problem=large-graph ;;
+    esac
+    for variant in static dynamic; do
+        python3 main.py torso "examples/$graph.gr" --algorithm neuro \
+            --neuro-variant "$variant" --neuro-progress --generations "$generations" \
+            --population "$population" --seed 42 --problem-id "$problem" \
+            --output "results/neuro/$graph-$variant-g$generations-p$population.json"
+    done
+done
+```
+
+At 20 generations, a population of 12 and seed 42, the unchanged ESA evaluators returned the following hypervolumes. The search timings include feature setup and exclude official evaluation.
+
+| Graph | Static hypervolume | Dynamic hypervolume | Static search | Dynamic search |
+|---|---:|---:|---:|---:|
+| Easy | 1,782,135 | 1,821,297 | 2.206 s | 5.375 s |
+| Medium | 1,606,080 | 1,679,836 | 9.035 s | 65.428 s |
+| Hard | 4,851,987 | 5,148,261 | 53.431 s | 171.603 s |
+
+Across 18 runs, including 12 smaller-budget runs, every one of the 357 exported width and threshold pairs matched ESA. The full-budget static runs also reproduced the archived JSON files byte for byte.
+
+On Hard, the static run assessed 252 candidates including generation zero. It evaluated 192 distinct permutations, reused 60 unchanged genomes and had 0 additional permutation cache hits. ESA’s width rule penalized 39 distinct permutations. Dynamic best-permutation fitness went from 5,064,222 at generation zero to 5,112,875 by generation 19. These are single-seed results. The dynamic variant also changes the input features and adds a min-degree seed, so the comparison measures the two complete variants.
 
 ### Independent submission validation
 
@@ -353,15 +391,15 @@ python3 -m unittest discover -s tests -v
 | `test_blocked_n_queens.py` | Official example with all heuristics, unsolvable boards, dead-end detection, admissibility of `admissible_matching`, input validation |
 | `test_guest_seating.py` | Cardinality encodings and a small seating formula checked against truth tables, full 100-guest CNF generation, gender balance, invalid input |
 | `test_killer_sudoku.py` | Solving, the sudoku.com puzzle with and without givens, uniqueness of the no-givens puzzle, contradictory givens, invalid cages |
-| `test_torso_decomposition.py` | Fill-in and permutation validation, the official ESA example, known hypervolumes, the full-permutation width penalty, min-degree, Hill Climbing, deterministic neuroevolution, Pareto archive, contribution-based selection and export format |
-| `test_cli.py` | End-to-end runs of all four commands, including the negative ESA score and Torso JSON export |
+| `test_torso_decomposition.py` | Fill-in and permutation validation, the official ESA example, known hypervolumes, the full-permutation width penalty, min-degree, Hill Climbing, deterministic static and dynamic neuroevolution, dynamic fill-in reranking against a full rerank, progress counters, Pareto archive, contribution-based selection and export format |
+| `test_cli.py` | End-to-end runs of all four commands, including the negative ESA score, dynamic progress logging and Torso JSON export |
 
 ## Limitations
 
 - **Blocked N-Queens:** all solutions have equal cost, so A* gains from heuristics only through ordering and pruning; `domain_pressure` does not scale to 20×20 within the expansion limit.
 - **Guest Seating:** the ±3 gender rule is interpreted per table. The cardinality constraints are encoded over all 100 guests per table, which makes the formula large (125,480 variables).
 - **Killer Sudoku:** sudoku.com offers no export, so its puzzle was transcribed by hand from the website.
-- **Torso:** the neural features are computed from the original graph and do not adapt to fill-in during elimination. The search budget limits the permutations explored, and neither metaheuristic guarantees global optimality. Greedy contribution pruning can miss the best subset of up to 20 vectors.
+- **Torso:** the static variant cannot adapt to fill-in. The dynamic variant uses local graph features and requires more work to maintain ranks when the graph changes. The finite search budget limits the permutations explored. Neither variant guarantees a better front with a different seed or guarantees global optimality. Greedy contribution pruning can miss the best subset of up to 20 vectors.
 
 ## References
 

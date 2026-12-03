@@ -29,6 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     torso.add_argument('--algorithm',choices=['hill','neuro','both'],default='both')
     torso.add_argument('--steps',type=int,default=250)
     torso.add_argument('--restarts',type=int,default=3)
+    torso.add_argument('--neuro-variant', choices=['static', 'dynamic'], default='static',
+                       help='rank once or update neural rankings after each elimination')
+    torso.add_argument('--neuro-progress', action='store_true',
+                       help='print Neuroevolution statistics after each generation')
     torso.add_argument('--generations',type=int,default=20)
     torso.add_argument('--population',type=int,default=12)
     torso.add_argument('--seed',type=int,default=42)
@@ -79,7 +83,17 @@ def main(argv: list[str] | None = None) -> int:
             perm,score=hill_climb(graph,args.steps,args.restarts,args.seed,archive=archive)
             print(f'Hill climbing best-permutation ESA score={-score:.0f}')
         if args.algorithm in ('neuro','both'):
-            perm,score=neuroevolution(graph,args.generations,args.population,args.seed,archive=archive)
+            def report_progress(update):
+                print(f'Neuroevolution {args.neuro_variant} generation={update.generation} '
+                      f'best_fitness={update.best_fitness} unique_permutations={update.unique_permutations} '
+                      f'genome_cache_hits={update.genome_cache_hits} '
+                      f'permutation_cache_hits={update.permutation_cache_hits} '
+                      f'penalized_permutations={update.penalized_permutations} '
+                      f'elapsed_seconds={update.elapsed_seconds:.6f}', flush=True)
+
+            _,score=neuroevolution(graph,args.generations,args.population,args.seed,
+                                  archive=archive, variant=args.neuro_variant,
+                                  progress=report_progress if args.neuro_progress else None)
             print(f'Neuroevolution best-permutation ESA score={-score:.0f}')
         front=archive_front(graph,archive)
         hv=hypervolume([(p.size,p.width) for p in front],graph.n)
