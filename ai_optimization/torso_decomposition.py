@@ -104,10 +104,72 @@ def evaluate(graph: Graph, permutation: tuple[int,...], threshold: int) -> tuple
     return graph.n-threshold, widths_for_thresholds(graph, permutation)[threshold]
 
 
-def quality(widths: list[int]) -> float:
-    """Transparent scalar search proxy, NOT official ESA hypervolume."""
-    n = len(widths)
-    return sum((n-t)/(n*(1.0+w)) for t,w in enumerate(widths))
+ESA_MAX_WIDTH = 500
+ESA_PENALTY_WIDTH = 501
+
+
+def penalized_widths(widths: list[int]) -> list[int]:
+    return [ESA_PENALTY_WIDTH] * len(widths) if widths[0] > ESA_MAX_WIDTH else widths
+
+
+def esa_evaluate(graph: Graph, permutation: tuple[int, ...], threshold: int) -> tuple[int,int]:
+    if not 0 <= threshold < graph.n:
+        raise ValueError('invalid threshold')
+    return graph.n-threshold, penalized_widths(widths_for_thresholds(graph, permutation))[threshold]
+
+
+def nondominated(points):
+    """Return unique (size,width) points in ascending size order."""
+    front=[]
+    best=math.inf
+    for size,width in sorted(set(points), key=lambda p: (-p[0],p[1])):
+        if width < best:
+            front.append((size,width)); best=width
+    return front[::-1]
+
+
+def hypervolume(points, n: int) -> int:
+    """Exact 2D dominated area, reference (width=n, threshold=n)."""
+    points=list(points)
+    if any(not (1 <= size <= n and 0 <= width <= n) for size,width in points):
+        raise ValueError('point outside reference bounds')
+    area=previous=0
+    for size,width in nondominated(points):
+        area += (size-previous)*(n-width)
+        previous=size
+    return area
+
+
+def select_points(points, n: int, limit: int = 20):
+    """Greedy least-exclusive-HV removal, not globally optimal subset selection."""
+    if not 1 <= limit <= 20:
+        raise ValueError('limit must be 1..20')
+    front=nondominated(points)
+    while len(front)>limit:
+        def contribution(i):
+            size,width=front[i]
+            previous=front[i-1][0] if i else 0
+            next_width=front[i+1][1] if i+1<len(front) else n
+            return (size-previous)*(next_width-width)
+        del front[min(range(len(front)), key=contribution)]
+    return front
+
+
+def quality(widths: list[int]) -> int:
+    """Positive exact HV of a selected <=20-vector front; maximize internally."""
+    n=len(widths)
+    points=[(n-t,w) for t,w in enumerate(penalized_widths(widths))]
+    return hypervolume(select_points(points,n),n)
+
+
+def record_candidate(archive, method, permutation, widths):
+    if archive is None:
+        return
+    n=len(widths)
+    for size,width in nondominated((n-t,w) for t,w in enumerate(penalized_widths(widths))):
+        old=archive.get(size)
+        if old is None or width < old.width:
+            archive[size]=TorsoVector(permutation,n-size,size,width,method)
 
 
 # Constructive heuristic
@@ -146,7 +208,7 @@ def min_degree_order(graph: Graph, bias: list[float] | None = None) -> tuple[int
 
 # Hill Climbing
 
-def hill_climb(graph: Graph, steps: int = 250, restarts: int = 3, seed: int = 42) -> tuple[tuple[int,...],float]:
+def hill_climb(graph: Graph, steps: int = 250, restarts: int = 3, seed: int = 42, *, archive=None) -> tuple[tuple[int,...],float]:
     """First-improvement stochastic hill climbing (2-swap / segment reversal)
     with restarts. Restart 0 starts from min-degree; later restarts start from
     randomized min-degree orders, so every restart begins in a good region."""
@@ -158,7 +220,9 @@ def hill_climb(graph: Graph, steps: int = 250, restarts: int = 3, seed: int = 42
     for restart in range(restarts):
         noise = None if restart == 0 else [rng.uniform(0, 2) for _ in range(graph.n)]
         permutation = list(min_degree_order(graph, noise))
-        current = quality(widths_for_thresholds(graph,tuple(permutation)))
+        widths = widths_for_thresholds(graph,tuple(permutation))
+        record_candidate(archive, "hill", tuple(permutation), widths)
+        current = quality(widths)
         if current > best_score:
             best_perm, best_score = tuple(permutation), current
         for _ in range(steps):
@@ -169,7 +233,9 @@ def hill_climb(graph: Graph, steps: int = 250, restarts: int = 3, seed: int = 42
                 candidate[a:b+1] = reversed(candidate[a:b+1])
             else:
                 candidate[a],candidate[b] = candidate[b],candidate[a]
-            score = quality(widths_for_thresholds(graph,tuple(candidate)))
+            widths = widths_for_thresholds(graph,tuple(candidate))
+            record_candidate(archive, "hill", tuple(candidate), widths)
+            score = quality(widths)
             if score > current + 1e-12:
                 permutation,current = candidate,score
                 if score > best_score:
@@ -236,7 +302,7 @@ def graph_features(graph: Graph) -> tuple[tuple[float, ...], ...]:
 
 
 def neuroevolution(graph: Graph, generations: int = 20, population: int = 12,
-                   seed: int = 42) -> tuple[tuple[int,...],float]:
+                   seed: int = 42, *, archive=None) -> tuple[tuple[int,...],float]:
     """(mu+lambda) evolution strategy optimizing *neural network weights*."""
     if population < 4 or generations < 0:
         raise ValueError('population>=4 and generations>=0 are required')
@@ -244,13 +310,15 @@ def neuroevolution(graph: Graph, generations: int = 20, population: int = 12,
     features = graph_features(graph)
     genomes = [[rng.gauss(0, 0.75) for _ in range(WEIGHTS)] for _ in range(population)]
     best_perm: tuple[int,...] | None = None
-    best_fitness = -1.0
+    best_fitness = -math.inf
     # Elitism preserves genomes, hence reuse already-scored permutations.
     score_cache: dict[tuple[int,...],float] = {}
     def assess(genome: list[float]) -> tuple[float,tuple[int,...]]:
         perm = neural_order(graph,genome,features=features)
         if perm not in score_cache:
-            score_cache[perm] = quality(widths_for_thresholds(graph,perm))
+            widths = widths_for_thresholds(graph,perm)
+            record_candidate(archive, "neuro", perm, widths)
+            score_cache[perm] = quality(widths)
         return score_cache[perm], perm
     for gen in range(generations+1):
         scored = sorted((( *assess(g), g) for g in genomes), key=lambda x:x[0], reverse=True)
@@ -284,37 +352,18 @@ class TorsoVector:
     def vector(self) -> list[int]:
         return [*self.permutation, self.threshold]
 
+def archive_front(graph: Graph, archive: dict, limit: int = 20) -> list[TorsoVector]:
+    selected=select_points(((v.size,v.width) for v in archive.values()),graph.n,limit)
+    return [archive[size] for size,width in selected]
+
+
 def pareto_front(graph: Graph, candidates: list[tuple[str,tuple[int,...]]], limit: int = 20) -> list[TorsoVector]:
-    """Non-dominated solutions: maximize size and minimize width; <=20."""
-    if not 1 <= limit <= 20:
-        raise ValueError('ESA permits 1..20 solution vectors')
     if not candidates:
         raise ValueError('at least one candidate permutation required')
-    points=[]
+    archive={}
     for method,permutation in candidates:
-        widths=widths_for_thresholds(graph,permutation)
-        for t,w in enumerate(widths):
-            points.append(TorsoVector(permutation,t,graph.n-t,w,method))
-    # Same size: retain smallest width; global: increasing sizes should
-    # strictly cost more width to be non-dominated.
-    by_size:dict[int,TorsoVector]={}
-    for entry in points:
-        previous=by_size.get(entry.size)
-        if previous is None or entry.width<previous.width:
-            by_size[entry.size]=entry
-    front=[]
-    best_width=math.inf
-    for size in sorted(by_size,reverse=True):
-        point=by_size[size]
-        if point.width < best_width:
-            front.append(point)
-            best_width=point.width
-    if len(front)>limit:
-        # Evenly-spaced points along size-sorted approximation incl endpoints.
-        chosen = ({0} if limit == 1 else
-                  {round(i*(len(front)-1)/(limit-1)) for i in range(limit)})
-        front=[p for i,p in enumerate(front) if i in chosen]
-    return sorted(front, key=lambda x:x.size)
+        record_candidate(archive,method,permutation,widths_for_thresholds(graph,permutation))
+    return archive_front(graph,archive,limit)
 
 
 def submission(front: list[TorsoVector], problem_id: str) -> list[dict]:

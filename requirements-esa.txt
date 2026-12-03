@@ -1,0 +1,6 @@
+# Optional dependencies for running the original ESA evaluators.
+numpy
+matplotlib
+torch
+loguru
+pygmo

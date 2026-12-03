@@ -2,7 +2,7 @@
 
 Solutions to the four problems of **Assignment 2 — Artificial Intelligence 2026**: informed search (A*), Boolean satisfiability (SAT), constraint programming (CSP) and metaheuristic optimization.
 
-All algorithms are implemented from scratch in Python using only the standard library. The single external dependency, [PySAT](https://pysathq.github.io/), is used only to run a SAT solver on the generated formula. Every solution is checked by an independent validator, and the project ships with 30 unit and end-to-end tests.
+All algorithms are implemented from scratch in Python using only the standard library. The single core external dependency, [PySAT](https://pysathq.github.io/), is used only to run a SAT solver on the generated formula. Every solution is checked by an independent validator, and the project ships with 34 unit and end-to-end tests.
 
 | # | Problem | Technique | Module |
 |---|---|---|---|
@@ -61,7 +61,10 @@ informedSearchAndOptimization/
 │   └── torso_decomposition.py     # Elimination widths, min-degree, Hill Climbing,
 │                                  # neuroevolution, Pareto front, ESA export
 ├── examples/                      # Problem instances
-├── tests/                         # Unit and end-to-end tests, one file per problem
+├── tests/                         # Unit and end-to-end tests
+├── submissions/                   # Three independently validated Neuroevolution submissions
+├── validation/                    # Official evaluation runner and archived results
+├── requirements-esa.txt           # Optional dependencies for the original ESA evaluators
 └── requirements.txt
 ```
 
@@ -270,72 +273,72 @@ Coordinates are 0-based; `givens` is optional.
 
 ## 4. Torso Decompositions — Metaheuristics
 
-**Problem.** [ESA SpOC 3 — Torso Decompositions](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/About). A solution is a decision vector of *n + 1* integers: a permutation of the vertices and a threshold *t*. Vertices before position *t* are eliminated; the remaining ones form the *torso*. Two objectives are optimized:
-
-- **Size** = *n − t* — maximize
-- **Width** = maximum out-degree of the torso vertices during elimination, including fill-in edges — minimize
-
-The answer is a Pareto front of at most 20 decision vectors, scored by ESA with the hypervolume indicator.
-
-```bash
-python3 main.py torso examples/easy.gr --algorithm both \
-    --steps 250 --restarts 3 --generations 20 --population 12 \
-    --problem-id small-graph --output torso_submission.json
-```
+**Problem.** [ESA SpOC 3 — Torso Decompositions](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/About). A decision vector is `[v0, v1, ..., v(n-1), t]`, where the first `n` integers form a permutation of the zero-based vertex IDs and `0 ≤ t < n`. The first `t` vertices are eliminated to form a torso of size `n − t`.
 
 ### Evaluation
 
-Vertices are eliminated in permutation order. When a vertex is eliminated, its remaining neighbours become a clique (*fill-in*), and its out-degree is its number of remaining neighbours. `width(t)` is the maximum out-degree from position *t* onward, computed for all thresholds in one backward pass. Adjacency is stored as integer bitsets, so one full evaluation of `easy.gr` takes about 12 ms. The implementation reproduces the official example: permutation `(0,1,2,4,5,3,6,8,9,7)` with *t = 6* yields size 4 and width 2.
+Eliminating a vertex joins all its current neighbours into a clique, then removes the vertex. That fill-in applies to the neighbours of the eliminated vertex. Edges among the remaining vertices depend on the graph and the elimination order.
 
-By definition, the last *k* vertices of any permutation form a clique, so a torso of size *k* always has width at most *k − 1*. The challenging part of the front is therefore a large torso with a small width.
+The torso width is the maximum elimination degree from position `t` through the end of the permutation. ESA checks the degree at **every** step, including steps before `t`. If any degree exceeds **500**, the evaluator returns a penalty width of **501** for that permutation at any threshold.
+
+ESA minimizes both `(width, threshold)`. It computes the dominated hypervolume of the submitted objective pairs against the reference point `(n, n)`, then reports its **negative** as the leaderboard score. The implementation maximizes positive hypervolume internally and prints both the hypervolume and the negative ESA score for the exported front.
 
 ### Algorithms
 
-**Min-degree construction.** Repeatedly eliminates the vertex with the smallest *current* degree (after fill-in), using a heap with lazy deletion. This is the classic greedy heuristic for treewidth. An optional per-vertex bias yields randomized variants.
+**Min-degree construction.** Repeatedly eliminate the vertex with the smallest current degree, including fill-in, using a heap with lazy deletion. Random degree biases diversify later Hill Climbing restarts.
 
-**Hill Climbing.** First-improvement local search over permutations, using pairwise swaps (75%) and segment reversals (25%). Restart 0 starts from the min-degree order; later restarts start from min-degree orders perturbed by random bias in [0, 2] (GRASP-style), giving diverse but high-quality starting points.
+**Hill Climbing.** First-improvement search over permutations, using pairwise swaps (75%) and segment reversals (25%). The first restart starts from the min-degree order. Each candidate permutation is scored by the hypervolume of up to 20 selected points across its thresholds. A move is accepted when it increases that hypervolume.
 
-**Neuroevolution.** A fixed-topology neural network (6 → 8 tanh → 1, 65 weights) scores every vertex from six structural features (normalized degree, local sparsity, neighbour degree statistics); vertices are ordered by score. A (μ + λ) evolution strategy evolves the network **weights**, not the permutation itself: the best quarter is kept (elitism), offspring receive Gaussian mutation on 35% of their weights, and the mutation step decays from 0.4 to 0.06. This is weight-only neuroevolution, not NEAT.
+**Neuroevolution.** A fixed 6–8–1 network ranks vertices by score. Its eight hidden units use tanh and its output is linear. The genome has **56 weights and 9 biases**. Its six static inputs describe normalized vertex degrees, neighbourhood sparsity and neighbour degrees. Each generation keeps the top quarter of the genomes, with a minimum of two elites, and generates mutated copies. Fitness is the hypervolume of up to 20 selected points across the thresholds of the permutation produced by the network.
 
-**Search objective and Pareto front.** During search each permutation is scored by a scalar proxy that rewards large size and small width over all thresholds:
+**Pareto archive and export.** The archive keeps the smallest width seen for each torso size, with its permutation and threshold. It can retain points from a Hill Climbing candidate even when the move is rejected. For both per-permutation fitness and final export, dominated pairs are removed and the point with the smallest exclusive hypervolume contribution is repeatedly removed until at most 20 remain. The JSON export contains a single record with the `challenge`, `problem` and `decisionVector` fields. Each entry in `decisionVector` is one complete permutation followed by its threshold.
 
-`Q(π) = Σₜ (n − t) / (n · (1 + width_π(t)))`
-
-This proxy is not the ESA hypervolume. After search, `pareto_front()` evaluates every threshold of every candidate permutation, keeps the non-dominated (size, width) points, selects up to 20 evenly spread along the front, and exports them in the ESA submission format.
-
-### Results on `easy.gr`
-
-1,357 vertices, 2,280 edges, default parameters, about 7 seconds:
-
-| Metric | Degree-ordered start | Min-degree start |
-|---|---:|---:|
-| Hill Climbing proxy *Q* | 12.10 | **32.34** |
-| Width of the full graph (size 1,357) | 69 | **20** |
-| Mid-size front points (neuroevolution) | (251, 4) … (265, 18) | (248, 1) … (266, 19) |
-
-The new front dominates the previous one. The two methods are complementary: Hill Climbing contributes the large-size end of the front, and neuroevolution contributes mid-size torsos with very small width.
+**Computational optimizations.** Integer bitsets represent adjacency for the ESA graphs. A single elimination pass computes all degrees for a permutation, and a backward pass computes the suffix maxima for every threshold. Neuroevolution computes static features once per graph and caches the fitness of previously evaluated permutations.
 
 ### Results on all three official graphs
 
+The saved Neuroevolution submissions use 20 generations, a population of 12 and seed 42. These commands write new outputs in the repository root. The verified submissions are in [submissions/](submissions/).
+
 ```bash
-python3 main.py torso examples/easy.gr   --algorithm both --steps 250 --restarts 3 --generations 20 --population 12 --problem-id small-graph  --output torso_submission.json
-python3 main.py torso examples/medium.gr --algorithm both --steps 250 --restarts 3 --generations 20 --population 12 --problem-id medium-graph --output torso_medium.json
-python3 main.py torso examples/hard.gr   --algorithm both --steps 100 --restarts 2 --generations 10 --population 8  --problem-id large-graph  --output torso_large.json
+python3 main.py torso examples/easy.gr --algorithm neuro --generations 20 --population 12 --seed 42 --problem-id small-graph --output torso_easy_neuro.json
+python3 main.py torso examples/medium.gr --algorithm neuro --generations 20 --population 12 --seed 42 --problem-id medium-graph --output torso_medium_neuro.json
+python3 main.py torso examples/hard.gr --algorithm neuro --generations 20 --population 12 --seed 42 --problem-id large-graph --output torso_hard_neuro.json
 ```
 
-| Graph | Vertices | Edges | Avg. degree | Width of full graph | Best non-trivial points | Quality of front |
-|---|---:|---:|---:|---:|---|---|
-| `easy` | 1,357 | 2,280 | 3.4 | 20 | (248, 1), (256, 9), (266, 19) | Good |
-| `medium` | 1,399 | 13,799 | 19.7 | 277 | (144, 117), (406, 146), (525, 262) | Moderate |
-| `hard` | 2,426 | 253,895 | 209.3 | 499 | (424, 420), (477, 473) | Weak |
+| Graph | Vertices | Decision vectors | Official hypervolume | ESA score | Official evaluation time |
+|---|---:|---:|---:|---:|---:|
+| Easy | 1,357 | 20 | 1,782,135 | −1,782,135 | 1.423 s |
+| Medium | 1,399 | 20 | 1,606,080 | −1,606,080 | 3.917 s |
+| Hard | 2,426 | 20 | 4,851,987 | −4,851,987 | 14.195 s |
 
-A point with width = size − 1 is *trivial*: the last *k* vertices of any permutation form a clique, so every permutation reaches it without search. The value of a front lies in points whose width is clearly smaller than size − 1.
+Evaluation times cover serial execution of ESA’s fitness function on the saved vectors and ESA’s score aggregation. Optimization runtime measures the search that produced those vectors and is separate.
 
-- **easy:** neuroevolution finds large torsos of very small width, and the min-degree start keeps the width of the full graph at 20.
-- **medium:** Hill Climbing lowers the full-graph width from 285 (min-degree) to 277, and neuroevolution finds mid-size torsos well below the trivial bound, e.g. 406 vertices with width 146.
-- **hard:** the graph is about 100 times denser than `easy`, and one evaluation takes about 0.15 s, so the search budget covers only about 300 evaluations. Within it, the full-graph width stays at the min-degree value of 499 and the front stays close to the trivial bound.
+### Independent submission validation
 
-Front quality falls as density grows. A larger budget (more steps, restarts and generations) is expected to improve `medium` and `hard`; competition entries ran for hours.
+All 60 saved vectors produced matching width and threshold values under our implementation and ESA’s original evaluators. The three local graphs matched the ESA datasets byte for byte. The [validation report](validation/esa-validation-results.json) records the objective pairs and SHA-256 checksums for each dataset, evaluator and submission. [Pinned ESA dataset source](https://github.com/esa/SpOC3/tree/b45d23bb1950212510fde3d7b6159e9f9f6fbad4/Challenge%201%20Torso%20Decompositions/data)
+
+Download the original evaluation code from the three ESA problem pages. The download filenames below identify the exact revisions used for the report. [Small graph](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/p/small-graph) · [Medium graph](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/p/medium-graph) · [Large graph](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/p/large-graph)
+
+```bash
+mkdir -p esa_official
+for revision in small-graph-1711380312223 medium-graph-1711380328535 large-graph-1711380341869; do
+    file="spoc-3-torso-decompositions-${revision}.py"
+    curl -fL "https://api.optimize.esa.int/media/problems/$file" -o "esa_official/$file" || exit 1
+done
+
+python3 -m venv .venv-esa
+.venv-esa/bin/python -m pip install -r requirements-esa.txt
+MPLBACKEND=Agg .venv-esa/bin/python validation/run_esa.py esa_official
+```
+
+Use a Python version and platform with compatible PyTorch and PyGMO binaries. On Apple Silicon, conda-forge supplies a native PyGMO build. The validation run used PyTorch and that build with a single OpenMP runtime. If both packages bring their own OpenMP libraries, point the dynamic loader at PyTorch’s library directory. For the existing macOS validation environment with the native PyGMO build installed in `.venv`, use
+
+```bash
+torch_lib=$(.venv/bin/python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("torch").origin).parent / "lib")')
+DYLD_LIBRARY_PATH="$torch_lib" MPLBACKEND=Agg .venv/bin/python validation/run_esa.py esa_official
+```
+
+The runner verifies the checksums, loads the unchanged evaluators and applies their fitness and score functions to the saved JSON. It independently cross-checks the hypervolume with PyGMO at `(n, n)`. The ordinary optimization commands use the core dependencies only.
 
 ---
 
@@ -350,15 +353,15 @@ python3 -m unittest discover -s tests -v
 | `test_blocked_n_queens.py` | Official example with all heuristics, unsolvable boards, dead-end detection, admissibility of `admissible_matching`, input validation |
 | `test_guest_seating.py` | Cardinality encodings and a small seating formula checked against truth tables, full 100-guest CNF generation, gender balance, invalid input |
 | `test_killer_sudoku.py` | Solving, the sudoku.com puzzle with and without givens, uniqueness of the no-givens puzzle, contradictory givens, invalid cages |
-| `test_torso_decomposition.py` | Fill-in widths, the official ESA example, min-degree, Hill Climbing, deterministic neuroevolution, Pareto dominance, export format |
-| `test_cli.py` | End-to-end runs of all four commands |
+| `test_torso_decomposition.py` | Fill-in and permutation validation, the official ESA example, known hypervolumes, the full-permutation width penalty, min-degree, Hill Climbing, deterministic neuroevolution, Pareto archive, contribution-based selection and export format |
+| `test_cli.py` | End-to-end runs of all four commands, including the negative ESA score and Torso JSON export |
 
 ## Limitations
 
 - **Blocked N-Queens:** all solutions have equal cost, so A* gains from heuristics only through ordering and pruning; `domain_pressure` does not scale to 20×20 within the expansion limit.
 - **Guest Seating:** the ±3 gender rule is interpreted per table. The cardinality constraints are encoded over all 100 guests per table, which makes the formula large (125,480 variables).
 - **Killer Sudoku:** sudoku.com offers no export, so its puzzle was transcribed by hand from the website.
-- **Torso:** the search objective is a proxy, not the official hypervolume; results on `medium` and `hard` come from a short run (under a few minutes) and stay close to the trivial bound on `hard`; metaheuristics give no guarantee of global optimality.
+- **Torso:** the neural features are computed from the original graph and do not adapt to fill-in during elimination. The search budget limits the permutations explored, and neither metaheuristic guarantees global optimality. Greedy contribution pruning can miss the best subset of up to 20 vectors.
 
 ## References
 

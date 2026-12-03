@@ -38,4 +38,5 @@ class TestCLI(unittest.TestCase):
                                   '--steps', '4', '--generations', '1',
                                   '--population', '4', '--output', destination)
             self.assertIn('Non-dominated solutions', output)
+            self.assertIn('Final ESA score: -', output)
             self.assertTrue(Path(destination).exists())

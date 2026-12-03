@@ -1,0 +1,589 @@
+{
+  "esa_dataset_revision": "b45d23bb1950212510fde3d7b6159e9f9f6fbad4",
+  "timing_scope": "Serial official fitness and combine_scores wall time, excluding imports, dataset loading, vector checks, and the independent PyGMO cross-check.",
+  "reported_hard_neuroevolution_seconds": 51.969,
+  "graphs": {
+    "easy": {
+      "graph": "easy",
+      "vertices": 1357,
+      "decision_vectors": 20,
+      "official_hypervolume": 1782135.0,
+      "official_esa_score": -1782135.0,
+      "serial_fitness_seconds": 1.422104124998441,
+      "serial_evaluation_seconds": 1.4234957910084631,
+      "objective_labels": [
+        "width",
+        "threshold"
+      ],
+      "official_objectives": [
+        [
+          1,
+          1109
+        ],
+        [
+          9,
+          1101
+        ],
+        [
+          17,
+          1093
+        ],
+        [
+          25,
+          1085
+        ],
+        [
+          29,
+          1081
+        ],
+        [
+          35,
+          1063
+        ],
+        [
+          36,
+          1022
+        ],
+        [
+          38,
+          1002
+        ],
+        [
+          40,
+          990
+        ],
+        [
+          42,
+          981
+        ],
+        [
+          44,
+          962
+        ],
+        [
+          46,
+          695
+        ],
+        [
+          47,
+          686
+        ],
+        [
+          49,
+          678
+        ],
+        [
+          51,
+          671
+        ],
+        [
+          54,
+          649
+        ],
+        [
+          55,
+          633
+        ],
+        [
+          57,
+          612
+        ],
+        [
+          58,
+          589
+        ],
+        [
+          61,
+          0
+        ]
+      ],
+      "dataset_sha256": "1013552d860d1f54b2658979aa9276aab01999bd0fd74551f7ffc00030f46030",
+      "submission_sha256": "522b7c243fc98150527b19dae73a79166b049ab7d011f743b7bc19877a31d587",
+      "evaluator_sha256": "5d64ac5d67c003d96675ce8e85c02cb9d6aefa85ba3c51f55e4a16530b9163e6",
+      "dependencies": {
+        "numpy": "2.5.5",
+        "matplotlib": "3.11.2",
+        "torch": "2.15.0",
+        "loguru": "0.8.0",
+        "pygmo": "2.20.0"
+      },
+      "python": "3.14.7 (v3.14.7:823f0323ee6, Aug  5 2026, 07:07:01) [Clang 21.0.0 (clang-2100.1.1.101)]",
+      "local_implementation_objectives": [
+        [
+          1,
+          1109
+        ],
+        [
+          9,
+          1101
+        ],
+        [
+          17,
+          1093
+        ],
+        [
+          25,
+          1085
+        ],
+        [
+          29,
+          1081
+        ],
+        [
+          35,
+          1063
+        ],
+        [
+          36,
+          1022
+        ],
+        [
+          38,
+          1002
+        ],
+        [
+          40,
+          990
+        ],
+        [
+          42,
+          981
+        ],
+        [
+          44,
+          962
+        ],
+        [
+          46,
+          695
+        ],
+        [
+          47,
+          686
+        ],
+        [
+          49,
+          678
+        ],
+        [
+          51,
+          671
+        ],
+        [
+          54,
+          649
+        ],
+        [
+          55,
+          633
+        ],
+        [
+          57,
+          612
+        ],
+        [
+          58,
+          589
+        ],
+        [
+          61,
+          0
+        ]
+      ],
+      "objective_mismatch_vector_numbers": [],
+      "local_objective_score_using_pygmo": -1782135.0,
+      "reported_neuroevolution_score": -1782135,
+      "official_minus_reported_score": 0.0,
+      "dataset_matches_esa_byte_for_byte": true,
+      "validation_status": "Exact match"
+    },
+    "medium": {
+      "graph": "medium",
+      "vertices": 1399,
+      "decision_vectors": 20,
+      "official_hypervolume": 1606080.0,
+      "official_esa_score": -1606080.0,
+      "serial_fitness_seconds": 3.917146124993451,
+      "serial_evaluation_seconds": 3.9173362079891376,
+      "objective_labels": [
+        "width",
+        "threshold"
+      ],
+      "official_objectives": [
+        [
+          15,
+          1383
+        ],
+        [
+          31,
+          1367
+        ],
+        [
+          47,
+          1351
+        ],
+        [
+          63,
+          1335
+        ],
+        [
+          75,
+          1322
+        ],
+        [
+          91,
+          1302
+        ],
+        [
+          105,
+          1276
+        ],
+        [
+          119,
+          1241
+        ],
+        [
+          139,
+          1000
+        ],
+        [
+          151,
+          987
+        ],
+        [
+          169,
+          966
+        ],
+        [
+          192,
+          942
+        ],
+        [
+          208,
+          913
+        ],
+        [
+          229,
+          884
+        ],
+        [
+          245,
+          868
+        ],
+        [
+          261,
+          852
+        ],
+        [
+          276,
+          835
+        ],
+        [
+          293,
+          774
+        ],
+        [
+          307,
+          756
+        ],
+        [
+          326,
+          0
+        ]
+      ],
+      "dataset_sha256": "5efe9a480cc11ab6ccd2406423f2fcdb38913f3fc924990a0cbca2e2f7ff8345",
+      "submission_sha256": "9a48a48a384f1bafa98df703b53190d7a9d106d252bae782dda3ed6d67f4869b",
+      "evaluator_sha256": "cccfb1c19c794ce6d786b25bbee9a9830fc34ee8c4dcdffbeeec5119d6aa9b56",
+      "dependencies": {
+        "numpy": "2.5.5",
+        "matplotlib": "3.11.2",
+        "torch": "2.15.0",
+        "loguru": "0.8.0",
+        "pygmo": "2.20.0"
+      },
+      "python": "3.14.7 (v3.14.7:823f0323ee6, Aug  5 2026, 07:07:01) [Clang 21.0.0 (clang-2100.1.1.101)]",
+      "local_implementation_objectives": [
+        [
+          15,
+          1383
+        ],
+        [
+          31,
+          1367
+        ],
+        [
+          47,
+          1351
+        ],
+        [
+          63,
+          1335
+        ],
+        [
+          75,
+          1322
+        ],
+        [
+          91,
+          1302
+        ],
+        [
+          105,
+          1276
+        ],
+        [
+          119,
+          1241
+        ],
+        [
+          139,
+          1000
+        ],
+        [
+          151,
+          987
+        ],
+        [
+          169,
+          966
+        ],
+        [
+          192,
+          942
+        ],
+        [
+          208,
+          913
+        ],
+        [
+          229,
+          884
+        ],
+        [
+          245,
+          868
+        ],
+        [
+          261,
+          852
+        ],
+        [
+          276,
+          835
+        ],
+        [
+          293,
+          774
+        ],
+        [
+          307,
+          756
+        ],
+        [
+          326,
+          0
+        ]
+      ],
+      "objective_mismatch_vector_numbers": [],
+      "local_objective_score_using_pygmo": -1606080.0,
+      "reported_neuroevolution_score": null,
+      "official_minus_reported_score": null,
+      "dataset_matches_esa_byte_for_byte": true,
+      "validation_status": "Objectives match; original score unavailable"
+    },
+    "hard": {
+      "graph": "hard",
+      "vertices": 2426,
+      "decision_vectors": 20,
+      "official_hypervolume": 4851987.0,
+      "official_esa_score": -4851987.0,
+      "serial_fitness_seconds": 14.19453949999297,
+      "serial_evaluation_seconds": 14.194747917004861,
+      "objective_labels": [
+        "width",
+        "threshold"
+      ],
+      "official_objectives": [
+        [
+          31,
+          2394
+        ],
+        [
+          63,
+          2362
+        ],
+        [
+          95,
+          2330
+        ],
+        [
+          114,
+          2308
+        ],
+        [
+          126,
+          2269
+        ],
+        [
+          158,
+          2237
+        ],
+        [
+          190,
+          2205
+        ],
+        [
+          210,
+          2099
+        ],
+        [
+          239,
+          2058
+        ],
+        [
+          270,
+          2026
+        ],
+        [
+          291,
+          1949
+        ],
+        [
+          310,
+          1912
+        ],
+        [
+          321,
+          1887
+        ],
+        [
+          340,
+          1856
+        ],
+        [
+          372,
+          1824
+        ],
+        [
+          404,
+          1792
+        ],
+        [
+          436,
+          1760
+        ],
+        [
+          468,
+          1728
+        ],
+        [
+          498,
+          1438
+        ],
+        [
+          499,
+          0
+        ]
+      ],
+      "dataset_sha256": "d657ddc5e84d6e90837233d26ccf8c9b2fce57d3f7c381341f8313f8afa0aa89",
+      "submission_sha256": "9d4321e5c8d7cea501f1a816d14346349105e066d402813846fa406d9f634fd1",
+      "evaluator_sha256": "5839d2e5acce5bd0c719946375acc16fb05d4ce67fcbc7f81d9a4a26dab3a782",
+      "dependencies": {
+        "numpy": "2.5.5",
+        "matplotlib": "3.11.2",
+        "torch": "2.15.0",
+        "loguru": "0.8.0",
+        "pygmo": "2.20.0"
+      },
+      "python": "3.14.7 (v3.14.7:823f0323ee6, Aug  5 2026, 07:07:01) [Clang 21.0.0 (clang-2100.1.1.101)]",
+      "local_implementation_objectives": [
+        [
+          31,
+          2394
+        ],
+        [
+          63,
+          2362
+        ],
+        [
+          95,
+          2330
+        ],
+        [
+          114,
+          2308
+        ],
+        [
+          126,
+          2269
+        ],
+        [
+          158,
+          2237
+        ],
+        [
+          190,
+          2205
+        ],
+        [
+          210,
+          2099
+        ],
+        [
+          239,
+          2058
+        ],
+        [
+          270,
+          2026
+        ],
+        [
+          291,
+          1949
+        ],
+        [
+          310,
+          1912
+        ],
+        [
+          321,
+          1887
+        ],
+        [
+          340,
+          1856
+        ],
+        [
+          372,
+          1824
+        ],
+        [
+          404,
+          1792
+        ],
+        [
+          436,
+          1760
+        ],
+        [
+          468,
+          1728
+        ],
+        [
+          498,
+          1438
+        ],
+        [
+          499,
+          0
+        ]
+      ],
+      "objective_mismatch_vector_numbers": [],
+      "local_objective_score_using_pygmo": -4851987.0,
+      "reported_neuroevolution_score": -4851987,
+      "official_minus_reported_score": 0.0,
+      "dataset_matches_esa_byte_for_byte": true,
+      "validation_status": "Exact match"
+    }
+  }
+}
