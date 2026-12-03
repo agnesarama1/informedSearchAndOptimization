@@ -13,6 +13,6 @@ venv/
 *.log
 /esa_official/
 /results/
-!/submissions/torso_easy_neuro.json
-!/submissions/torso_medium_neuro.json
-!/submissions/torso_hard_neuro.json
+!/submissions/torso_easy_dynamic.json
+!/submissions/torso_medium_dynamic.json
+!/submissions/torso_hard_dynamic.json

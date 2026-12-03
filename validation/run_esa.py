@@ -25,7 +25,7 @@ def check_sha256(path, expected):
 
 def evaluate(graph, evaluator_dir, stage, evidence):
     dataset = ROOT / "examples" / f"{graph}.gr"
-    submission = ROOT / "submissions" / f"torso_{graph}_neuro.json"
+    submission = ROOT / "submissions" / evidence["submission_file"]
     evaluator = evaluator_dir / f"spoc-3-torso-decompositions-{EVALUATORS[graph]}.py"
     for path, key in (
         (dataset, "dataset_sha256"),
