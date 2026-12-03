@@ -300,19 +300,13 @@ ESA minimizes both `(width, threshold)`. It computes the dominated hypervolume o
 
 ### Results on all three official graphs
 
-The saved static Neuroevolution submissions use 20 generations, a population of 12 and seed 42. These commands write new outputs in the repository root. The verified submissions are in [submissions/](submissions/).
-
-```bash
-python3 main.py torso examples/easy.gr --algorithm neuro --generations 20 --population 12 --seed 42 --problem-id small-graph --output torso_easy_neuro.json
-python3 main.py torso examples/medium.gr --algorithm neuro --generations 20 --population 12 --seed 42 --problem-id medium-graph --output torso_medium_neuro.json
-python3 main.py torso examples/hard.gr --algorithm neuro --generations 20 --population 12 --seed 42 --problem-id large-graph --output torso_hard_neuro.json
-```
+The saved dynamic Neuroevolution submissions use 20 generations, a population of 12 and seed 42. The verified files are in [submissions/](submissions/). To regenerate them without overwriting the verified files, use the dynamic outputs from the comparison commands below.
 
 | Graph | Vertices | Decision vectors | Official hypervolume | ESA score | Official evaluation time |
 |---|---:|---:|---:|---:|---:|
-| Easy | 1,357 | 20 | 1,782,135 | −1,782,135 | 1.423 s |
-| Medium | 1,399 | 20 | 1,606,080 | −1,606,080 | 3.917 s |
-| Hard | 2,426 | 20 | 4,851,987 | −4,851,987 | 14.195 s |
+| Easy | 1,357 | 17 | 1,821,297 | −1,821,297 | 0.423 s |
+| Medium | 1,399 | 20 | 1,679,836 | −1,679,836 | 7.533 s |
+| Hard | 2,426 | 20 | 5,148,261 | −5,148,261 | 13.044 s |
 
 Evaluation times cover serial execution of ESA’s fitness function on the saved vectors and ESA’s score aggregation. Optimization runtime measures the search that produced those vectors and is separate.
 
@@ -347,13 +341,13 @@ At 20 generations, a population of 12 and seed 42, the unchanged ESA evaluators 
 | Medium | 1,606,080 | 1,679,836 | 9.035 s | 65.428 s |
 | Hard | 4,851,987 | 5,148,261 | 53.431 s | 171.603 s |
 
-Across 18 runs, including 12 smaller-budget runs, every one of the 357 exported width and threshold pairs matched ESA. The full-budget static runs also reproduced the archived JSON files byte for byte.
+Across 18 runs, including 12 smaller-budget runs, every one of the 357 exported width and threshold pairs matched ESA. The full-budget static runs also reproduced the earlier baseline JSON files byte for byte.
 
 On Hard, the static run assessed 252 candidates including generation zero. It evaluated 192 distinct permutations, reused 60 unchanged genomes and had 0 additional permutation cache hits. ESA’s width rule penalized 39 distinct permutations. Dynamic best-permutation fitness went from 5,064,222 at generation zero to 5,112,875 by generation 19. These are single-seed results. The dynamic variant also changes the input features and adds a min-degree seed, so the comparison measures the two complete variants.
 
 ### Independent submission validation
 
-All 60 saved vectors produced matching width and threshold values under our implementation and ESA’s original evaluators. The three local graphs matched the ESA datasets byte for byte. The [validation report](validation/esa-validation-results.json) records the objective pairs and SHA-256 checksums for each dataset, evaluator and submission. [Pinned ESA dataset source](https://github.com/esa/SpOC3/tree/b45d23bb1950212510fde3d7b6159e9f9f6fbad4/Challenge%201%20Torso%20Decompositions/data)
+All 57 saved dynamic vectors produced matching width and threshold values under our implementation and ESA’s original evaluators. The three local graphs matched the ESA datasets byte for byte. The [validation report](validation/esa-validation-results.json) records the objective pairs and SHA-256 checksums for each dataset, evaluator and submission. [Pinned ESA dataset source](https://github.com/esa/SpOC3/tree/b45d23bb1950212510fde3d7b6159e9f9f6fbad4/Challenge%201%20Torso%20Decompositions/data)
 
 Download the original evaluation code from the three ESA problem pages. The download filenames below identify the exact revisions used for the report. [Small graph](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/p/small-graph) · [Medium graph](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/p/medium-graph) · [Large graph](https://optimise.esa.int/challenge/spoc-3-torso-decompositions/p/large-graph)
 
