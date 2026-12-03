@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 from ai_optimization.torso_decomposition import (Graph, elimination_outdegrees, widths_for_thresholds, min_degree_order, quality,
-    evaluate, hill_climb, neural_order, neuroevolution, pareto_front, submission, WEIGHTS)
+    evaluate, hill_climb, neural_order, neuroevolution, pareto_front, submission, WEIGHTS,
+    hypervolume, penalized_widths, select_points, esa_evaluate, archive_front)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,3 +63,30 @@ class TestTorso(unittest.TestCase):
     def test_invalid_perm(self):
         with self.assertRaises(ValueError):
             elimination_outdegrees(self.graph,tuple([0]*self.graph.n))
+
+    def test_hypervolume_known(self):
+        self.assertEqual(hypervolume([(1357,20)],1357),1814309)
+        self.assertEqual(hypervolume([(3,2),(2,1),(1,0),(2,2)],3),6)
+
+    def test_penalty_before_threshold(self):
+        self.assertEqual(penalized_widths([501,2,0]),[501,501,501])
+        g=Graph(503,frozenset((0,v) for v in range(1,503)))
+        self.assertEqual(esa_evaluate(g,tuple(range(503)),502),(1,501))
+        self.assertEqual(penalized_widths([500,0]),[500,0])
+
+    def test_selection_and_archive(self):
+        points=[(i,i-1) for i in range(1,41)]
+        chosen=select_points(points,40)
+        self.assertEqual(len(chosen),20)
+        self.assertLessEqual(hypervolume(chosen,40),hypervolume(points,40))
+        archive={}
+        _,score=hill_climb(self.graph,steps=5,restarts=2,archive=archive)
+        front=archive_front(self.graph,archive)
+        self.assertGreaterEqual(hypervolume([(p.size,p.width) for p in front],self.graph.n),score)
+
+    def test_easy_min_degree_target(self):
+        graph=Graph.load(ROOT/'examples/easy.gr')
+        perm,score=hill_climb(graph,steps=0,restarts=1)
+        self.assertGreaterEqual(score,1_000_000)
+        front=pareto_front(graph,[('hill',perm)])
+        self.assertEqual(score,hypervolume([(p.size,p.width) for p in front],graph.n))

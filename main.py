@@ -7,7 +7,7 @@ from pathlib import Path
 from ai_optimization.blocked_n_queens import HEURISTICS, parse_asp, solve_astar, asp_output, validate_solution
 from ai_optimization.guest_seating import Seating, encode, solve as solve_sat
 from ai_optimization.killer_sudoku import KillerPuzzle, solve as solve_killer
-from ai_optimization.torso_decomposition import Graph, hill_climb, neuroevolution, pareto_front, submission
+from ai_optimization.torso_decomposition import Graph, hill_climb, neuroevolution, archive_front, hypervolume, submission
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -74,16 +74,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(' '.join(map(str,row)))
     else:
         graph=Graph.load(args.graph)
-        candidates=[]
+        archive={}
         if args.algorithm in ('hill','both'):
-            perm,score=hill_climb(graph,args.steps,args.restarts,args.seed)
-            candidates.append(('hill',perm))
-            print(f'Hill climbing quality={score:.6f} (search proxy; not ESA hypervolume)')
+            perm,score=hill_climb(graph,args.steps,args.restarts,args.seed,archive=archive)
+            print(f'Hill climbing best-permutation ESA score={-score:.0f}')
         if args.algorithm in ('neuro','both'):
-            perm,score=neuroevolution(graph,args.generations,args.population,args.seed)
-            candidates.append(('neuro',perm))
-            print(f'Neuroevolution quality={score:.6f} (search proxy; not ESA hypervolume)')
-        front=pareto_front(graph,candidates)
+            perm,score=neuroevolution(graph,args.generations,args.population,args.seed,archive=archive)
+            print(f'Neuroevolution best-permutation ESA score={-score:.0f}')
+        front=archive_front(graph,archive)
+        hv=hypervolume([(p.size,p.width) for p in front],graph.n)
+        print(f"Final Hypervolume: {hv}")
+        print(f"Final ESA score: {-hv}")
         data=submission(front,args.problem_id)
         args.output.write_text(json.dumps(data,indent=2)+'\n',encoding='utf8')
         print('Non-dominated solutions (size, width, algorithm):')
